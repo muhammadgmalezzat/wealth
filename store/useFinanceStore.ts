@@ -165,6 +165,9 @@ interface FinanceActions {
 
   // Upserts this month's net worth snapshot (and fills missing past months). No-op when unchanged.
   recordNetWorthSnapshots: () => void;
+  // The id of the rate snapshot of the current rates, added to rateSnapshots first if new (for the daily history,
+  // store/useDailySnapshots.ts).
+  ensureCurrentRateSnapshot: () => string;
   // Snoozes a Next Best Action for 24 hours.
   dismissAction: (actionId: string) => void;
   completeMonthlyReview: (month: string) => void;
@@ -173,6 +176,8 @@ interface FinanceActions {
   updateSettings: (update: ops.SettingsUpdate) => void;
   setPricePreferences: (prefs: ops.PricePreferences) => void;
   setCurrencyPreferences: (prefs: ops.CurrencyPreferences) => void;
+  // Analytics: the remembered period preset (D6) and the manual pay-cycle start (D1). Settings only.
+  setAnalyticsPreferences: (prefs: ops.AnalyticsPreferences) => void;
   // Fetches live prices and applies them (auto mode only; manual mode resolves without a
   // request). `force` skips the 6-hour throttle ("تحديث الأسعار الآن"). Never throws; the
   // outcome is in settings.lastPriceFetchAt / lastPriceFetchError.
@@ -318,6 +323,11 @@ export const useFinanceStore = create<FinanceStore>()(
         const patch = ops.recordNetWorthSnapshots(get(), ctx);
         if (Object.keys(patch).length > 0) set(patch);
       },
+      ensureCurrentRateSnapshot: () => {
+        const { id, patch } = ops.currentRateSnapshot(get(), ctx);
+        if (Object.keys(patch).length > 0) set(patch);
+        return id;
+      },
       dismissAction: (actionId) => set(ops.dismissAction(get(), actionId, ctx)),
       completeMonthlyReview: (month) => {
         const patch = ops.completeMonthlyReview(get(), month, ctx);
@@ -328,6 +338,7 @@ export const useFinanceStore = create<FinanceStore>()(
       updateSettings: (update) => set(ops.updateSettings(get(), update, ctx)),
       setPricePreferences: (prefs) => set(ops.setPricePreferences(get(), prefs, ctx)),
       setCurrencyPreferences: (prefs) => set(ops.setCurrencyPreferences(get(), prefs, ctx)),
+      setAnalyticsPreferences: (prefs) => set(ops.setAnalyticsPreferences(get(), prefs, ctx)),
       refreshPrices: async ({ force = false } = {}) => {
         const { settings } = get();
         if (priceSourceOf(settings) !== 'auto') return;

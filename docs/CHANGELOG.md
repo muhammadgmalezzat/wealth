@@ -6,7 +6,269 @@ history up to `ad66d8c`; "Unreleased" covers work not committed yet.
 
 ---
 
-## Unreleased (ready to ship) — branch `goals-upgrade` · 1.2.0 (OTA, no new build) · data v9 (no migration) — spending from a fund, goals achieved
+## Unreleased — 2026-12-03 · branch `analytics-insights` · 1.2.0 (OTA) · data v10 (no migration) — Phase 5b review follow-ups
+
+Not released.
+
+*For users*
+- ملاحظة «السيولة قلّت» بقت بتبص على كل اللي في حساباتك (المحجوز + الحر)، فالحجز لهدف مبقاش بيطلّعها غلط.
+- أقسام التحليلات في سطر واحد بيتسحب يمين وشمال، من غير ما أي اسم يتقطع أو ينزل سطر، والقسم المختار بيبان دايماً.
+
+*Technical*
+- `insights.ts` rule `liquidity_drop` reads `metrics.liquid` at both recorded ends (was `freeMoney`); copy and target
+  («الثروة») updated.
+- New `ChipScroller` (`components/ui/Chip.tsx`; `Chip` gains `single`) and pure `chipScrollOffset`
+  (`components/ui/chipScroll.ts`); the Analytics section chips use it.
+- Deleted the unused `analytics.insights` (+ `Insight`, `InsightTarget`, `MAX_INSIGHTS`, its thresholds) and its 7 tests.
+- Tests: +3 (a large reservation without spending never fires; it fails against the old rule; scroll offset); 803 pass.
+
+---
+
+## Unreleased — 2026-12-03 · branch `analytics-insights` · 1.2.0 (OTA) · data v10 (no migration) — health indicators and insights (analytics Phase 5b)
+
+Not released. Branched from `analytics-goals` (d938415, Phase 5a), which is not merged into `main` yet.
+
+*For users*
+- قسم جديد في التحليلات: **المؤشرات**. كل مؤشر لوحده من غير درجة مجمّعة: معدل التحويش، الفلوس الحرة تكفي كام شهر، صندوق
+  الطوارئ، الدخل يغطي الأساسيات، الالتزام بالخطة، شهور الفايض والعجز، الأهداف اللي في ميعادها. كل واحد فيه «إزاي اتحسب».
+  «فلوسك تكفي لحد إمتى» اتنقلت هنا بنفس أرقامها.
+- **الملاحظات** اتعملت من جديد: أهم ٣ تحت «نظرة عامة» وشاشة فيها كلها. كل ملاحظة بأرقامها والفترة، وبتطلع بس لما البيانات
+  تكفي.
+- A new Analytics section, **Indicators** (no composite score; each with «how it's calculated»), and rebuilt
+  **insights** (top 3 on the Overview, all on their own screen), each with its numbers, period and a target screen.
+
+*Technical*
+- New `store/health.ts` (`healthView`, `completeMonthsBefore`, `averageMonthlySpending`), `store/insights.ts`
+  (`insightsFor`, `rank`, 12 rules, every threshold an exported constant), `components/analytics/{HealthSection,
+  InsightList}.tsx`, `healthUi.ts`, `insightsUi.ts`, `app/insights.tsx`; `periods.isPeriodPreset`; the Analytics tab
+  reads `?section=`.
+- `MoneySections.InsightsSection` removed; `RunwaySection` moved from «الثروة» to «المؤشرات» (`WealthView.runway`
+  removed); the old `analytics.insights` is unused (kept with its tests pending approval).
+- No schema change, no data version bump.
+- Tests: `tests/insights.test.ts` (30); 807 pass; `tsc`, `expo lint`, `check:release` clean. Not yet checked in a
+  browser or on a device.
+
+---
+
+## Unreleased — 2026-12-03 · branch `analytics-goals` · 1.2.0 (OTA) · data v10 (no migration) — the «الأهداف» tab (analytics Phase 5a)
+
+Not released. Branched from `analytics-wealth` (423085f), which is not merged into `main` yet.
+
+*For users*
+- قسم جديد في التحليلات: **الأهداف**. فيه: المحجوز والحر (بنفس أرقام «نظرة عامة»)، الحركة في الفترة (اتحوّش / اتصرف من
+  صناديق / اترجّع، كل واحد لوحده)، كارت لكل صندوق (المبلغ، فاضل قد إيه، المطلوب في الشهر لو فيه ميعاد، التاريخ المتوقّع أو
+  ليه مفيش)، التحويش كل شهر، والأهداف اللي اتحققت والمؤرشفة في قايمة مقفولة.
+- «الصناديق» اتنقلت من «الإنفاق» لـ«الأهداف» بنفس أرقامها.
+- A new Analytics section, **Goals**: reserved vs free, the period's contributions / fund spending / releases kept
+  apart, a card per fund (with required monthly and the estimated date or why there is none), monthly contributions,
+  and the achieved / archived funds. The funds section moved here with the same numbers.
+
+*Technical*
+- New `store/goals.ts` (`goalsView`), `components/analytics/{GoalsSection.tsx,goalsUi.ts}`; `fundsProjection` gains the
+  additive `paceMonths` and `hasSaving`; `MoneySections.FundsSection` removed (its cards live in `GoalsSection`).
+- Composition only: reserved / free / liquid are the Overview's; Σ per-fund reservations = reserved (tested in EGP, SAR,
+  USD); the cards are `fundsProjection` unchanged.
+- No schema change, no data version bump.
+- Tests: `tests/goals.test.ts` (31); 777 pass; `tsc`, `expo lint` and `check:release` clean. Not yet checked in a
+  browser or on a device.
+
+---
+
+## Unreleased — 2026-12-03 · branch `analytics-wealth` · 1.2.0 (OTA) · data v10 (no migration) — «الثروة» follow-ups (Phase 4 review)
+
+Not released.
+
+*For users*
+- كل نسبة في «الثروة» مكتوب جنبها هي من إيه: «من كل اللي تملكه» أو «من صافي الثروة».
+- سطر الذهب في «العملات» بقى فيه قيمته بعملة العرض جنب الجرامات.
+- الفلوس الحرة في التحليلات كلها (نظرة عامة، قارن، الثروة) = السيولة − المحجوز، فالرقم واحد في كل مكان والمجموع مظبوط
+  دايماً (قبل كده ممكن كان يفرق قرش لو عندك أكتر من عملة).
+
+*Technical*
+- `history.valuePosition().freeMoney` = liquid − reserved in the reporting currency (was each currency's free amount
+  valued separately, which could differ by a rounding cent with several currencies: two SAR accounts of 0.01 → 0.26 vs
+  0.25). One definition for the Overview cards and sparklines, Compare (Mode B) and «الثروة»
+  (`wealthView().liquidity.free` reads it). Selectors outside Analytics (`unassignedByCurrency`, `runway`, Home)
+  unchanged. `liquidTenths` is null when an account is below zero.
+- `wealthUi`: `SHARE_BASES`, `shareBaseCaption`, `shareWithBase`, `goldExposureValue`; the concentration line names its
+  base.
+- Tests: `tests/wealth.test.ts` 45 (+6); `tests/overview.test.ts` +4 (both tabs show identical free money in three
+  currencies; a recorded day follows the rule); 746 pass.
+
+---
+
+## Unreleased — 2026-12-03 · branch `analytics-wealth` · 1.2.0 (OTA) · data v10 (no migration) — the «الثروة» tab (analytics Phase 4)
+
+Not released. Branched from `analytics` (6a2d3ed), which is not merged into `main` yet.
+
+*For users*
+- قسم جديد في التحليلات: **الثروة**. فيه: ثروتك متقسّمة إزاي (دايرة بالحسابات البنكية والكاش والمحافظ والذهب والعملات،
+  وتحتها الحساب لحد صافي الثروة)، سيولة ولا أصول (وجوه السيولة المحجوز والحر)، العملات (كل عملة بمبلغها وقيمتها ونسبتها
+  وسعر الصرف)، الحسابات مترتبة، الذهب (الوزن بكل عيار، القيمة، التكلفة والفرق للذهب اللي متسجلة تكلفته بس، ونسبته من
+  ثروتك)، ورسومات لقيمة الذهب ولتكوين ثروتك يوم بيوم من السجل اليومي.
+- «فلوسك تكفي لحد إمتى» و«خريطة فلوسك» (حسب البلد) اتنقلوا من «الإنفاق» لـ«الثروة» بنفس أرقامهم.
+- ذهب من غير تكلفة متسجلة مبقاش بيبان كأنه كله مكسب: مكتوب عليه «التكلفة مش متسجلة».
+- A new Analytics section, **Wealth**: today's composition (with the reconciliation down to net worth), liquid vs
+  non-liquid and reserved vs free, currency exposure with rates, ranked accounts, gold analytics (cost only where
+  recorded), and gold value / composition over time from the daily history. Runway and the by-country money map moved
+  here unchanged.
+
+*Technical*
+- New `store/wealth.ts` (`wealthView`, `hasRecordedCost`, `CONCENTRATION_NOTE_TENTHS`), `components/analytics/
+  {WealthSection.tsx,wealthUi.ts}`; `seriesLayout.ts` gains `stackedLayout`; `NetWorthChart` gains optional `color`,
+  `fill`, `title`; `MoneySections.MoneyMapSection` replaced by `LocationSection` (by country only).
+- Composition only, no new formula: live selectors per item (INV-7), history from `netWorthDailySeries`. Net worth =
+  the Overview's, gold value = the Assets screen's, shares = 1000 tenths (tested in EGP, SAR, USD).
+- One intended number change against the old money map: gold without a recorded cost (`purchaseCost.amount` 0) no
+  longer contributes a cost of 0 and a gain equal to its value; its cost and difference are «مش متسجلة».
+- No schema change, no data version bump.
+- Tests: `tests/wealth.test.ts` (39); 736 pass; `tsc`, `expo lint` and `check:release` clean. Not yet checked in a
+  browser or on a device.
+
+---
+
+## Unreleased — 2026-11-26 · branch `analytics` · 1.2.0 (OTA) · data v10 (no migration) — the «الإنفاق» tab redesigned (analytics Phase 3)
+
+Not released.
+
+*For users*
+- «الإنفاق» بقى بنفس اختيار الفترة بتاع «نظرة عامة». فيه: دايرة «فلوسك راحت فين» وتحتها كل البنود مترتبة، المصروف يوم
+  بيوم بخط المتوسط، «قارن بند» بين فترتين، المصروف حسب الحساب والعملة، و«اتدفع منين» (صناديق / فلوس حرة / لمرة واحدة).
+  الملاحظات وخريطة فلوسك وفلوسك تكفي لحد إمتى والصناديق زي ما هي.
+- «صافي الثروة عبر الوقت» بقى زرار **شهري** في كارت صافي الثروة (كل نقطة تقديرية).
+- «Spending» now uses the shared period selector, with a category donut and ranked list, a daily trend, a category
+  comparison, spending by account / currency and where it was paid from. Net worth over time is the hero's «شهري» view.
+
+*Technical*
+- New `store/spending.ts` (`spendingView`, `legacyPeriodOf`, `compareCategory`), `store/shares.ts` (`categoryShares`,
+  `largestRemainder`; the footprint now builds on them), `components/analytics/{SpendingSection.tsx,spendingUi.ts}`;
+  `store/analytics.ts` gains `spendingByDay`, `spendingByAccount`, `spendingByCurrency` (same scan rows);
+  `seriesLayout.ts` gains `donutSlices`, `sliceAt`, `singleBars`; `overview().monthly`; `NetWorthChart` generalized.
+- Removed `AnalyticsControls`, `SankeyChart`, `TrendSection`, `BreakdownSection`, `NetWorthSection`.
+- No number changes against the old screen (tested for every preset × three currencies × the one-time toggle), except
+  rows dated after today, which the measured period (Phase 1b) leaves out.
+- Tests: `tests/spending.test.ts` (14); `richWorld` moved to `tests/fixtures/synthetic.ts`; 697 pass.
+
+---
+
+## Unreleased — 2026-11-26 · branch `analytics` · 1.2.0 (OTA) · data v10 (no migration) — Overview charts (analytics Phase 2b)
+
+Not released.
+
+*For users*
+- «نظرة عامة» بقى فيها **التدفق الشهري** (أعمدة الدخل والمصروف لكل شهر أو أسبوع، بالمتوسطات وعدد شهور الفايض والعجز)،
+  و**بصمة الإنفاق** (أكبر ٤ بنود والباقي، بالنسب والمبالغ والتغيّر)، وخطوط صغيرة جوه كروت الدخل والمصروف والصافي.
+  كل ده من المعاملات المتسجّلة، فبيبقى دقيق من أول يوم.
+- Overview now has income-vs-spending bars, a spending footprint and sparklines, all from recorded transactions.
+
+*Technical*
+- New `store/cashflowCharts.ts` (`cashflowChart`, `spendingFootprint`), `components/analytics/{CashflowBars,
+  SpendingFootprintCard,Sparkline}.tsx`, `categoryIcons.ts`; `seriesLayout.ts` gains `groupedBars`, `slotAt`,
+  `sparkLayout`; `overview()` gains `cashflow`, `sparkline`, `footprint`, `pointSparks`; `SeriesPoint.metrics`.
+- Theme token `chartLime`; reserved money drawn in `primary900` (gold stays for gold).
+- A card whose previous side is missing now says so («مفيش دخل في الفترة اللي فاتت»).
+- Tests: `tests/charts.test.ts` (17); 683 pass. `tsc`, `expo lint` clean.
+
+---
+
+## Unreleased — 2026-11-26 · branch `analytics` · 1.2.0 (OTA) · data v10 (no migration) — Overview tab and Compare screen (analytics Phase 2)
+
+Not released.
+
+*For users*
+- التحليلات بقت فيها **نظرة عامة**: اختيار الفترة من فوق («الشهر ده ▾») بكل الفترات ومنها **دورة الراتب**، صافي ثروتك
+  وتغيّره ورسم يوم بيوم من السجل اليومي (الأيام الفاضية بتفضل فاضية)، ٦ كروت (الدخل، المصروف، الصافي، معدل التحويش،
+  الفلوس الحرة، المحجوز) كل واحد بمقارنته، و«فلوسك فين».
+- شاشة جديدة **قارن وضعك المالي**: فترة بفترة أو تاريخ بتاريخ، مع زرار تبديل.
+- التحليلات القديمة كلها زي ما هي تحت **الإنفاق**.
+- Analytics now opens on **Overview** (period pill incl. pay cycle, net worth with a daily chart that keeps gaps, six cards
+  with comparisons, the money position) and has a **Compare** screen (period vs period, date vs date, swap). The existing
+  sections are unchanged under «الإنفاق».
+
+*Technical*
+- New `store/overview.ts`, `components/analytics/{OverviewSection,NetWorthChart,PeriodSheet,CompareRow}.tsx`,
+  `overviewUi.ts`, `seriesLayout.ts`, routes `app/compare.tsx`, `app/analytics-metric.tsx` (placeholder). Engine:
+  `netWorthDailySeries`, `pointValues`, point metric `nonLiquid`, `resolvePeriodChoice`, `selectors.transactionAccountEffects`
+  (shared by `accountNetFlow`, no output change). Chart drawn with `react-native-svg` (no new dependency).
+- Decision 3: the threshold only sets the arrow / colour («مستقر»); the change amount is always shown.
+- Tests: `tests/overview.test.ts` (23) + `tests/fixtures/synthetic.ts`; 666 pass. `tsc`, `expo lint` clean; web walkthrough
+  of a production export (synthetic seed) without console errors.
+
+---
+
+## Unreleased — 2026-11-26 · branch `analytics` · 1.2.0 · data v10 (no migration) — analytics engine (Phase 1b)
+
+Not released. Engine only: **no visible change** (nothing on screen uses it until Phase 2), no data version change.
+
+*For users*
+- Nothing changes on screen.
+
+*Technical*
+- New `store/periods.ts` (all presets incl. Saturday weeks and the pay cycle from salary receipts with 20-day grouping
+  and a manual cycle-start preference; previous periods; coverage; D10 elapsed-days alignment), `store/comparison.ts`
+  (change rules without NaN / ∞ on zero, negative and sign-flipped bases, percentage points for rates; Mode A period
+  side and period comparison with the «من صندوق» split, the D4 savings rate, notes and categories), `store/history.ts`
+  (Mode B positions from daily snapshots / today / labelled ledger reconstruction, valuation equal to the live
+  selectors, historical vs constant prices), `store/memo.ts` (identity-keyed memoization).
+- New optional settings `analyticsPeriod` (D6) and `payCycleStartOverride` (D1) with op / action
+  `setAnalyticsPreferences`; optional fields, round-trip through backups, **no data version change**.
+- `selectors.isContribution` exported (the existing Q6 rule of `fundContributed`; no output change).
+- Tests: new `tests/analyticsEngine.test.ts` (60), added to `npm run test:logic`; 643 tests pass, every existing test
+  unchanged. `tsc` and `expo lint` clean.
+
+---
+
+## 1.2.0 · data v10 · released (OTA) — daily snapshot history (analytics Phase 1a)
+
+Released after on-device verification. Design: `docs/architecture/PROFESSIONAL_ANALYTICS_AND_COMPARISON_DESIGN.md` (Phase 1a).
+
+### Release notes
+
+**بالعربي**
+- **السجل اليومي:** التطبيق بقى بيسجّل وضعك مرة في اليوم (أرصدتك، المحجوز للصناديق، الذهب، والأسعار) عشان التحليلات الجاية تقدر تقارن وضعك بين يومين. بيبدأ من يوم التحديث، ومفيش أي يوم قبله بيتخمّن.
+- النسخة الاحتياطية بقت بتشيل السجل، والاستعادة بترجّعه.
+- مفيش أي رقم في التطبيق اتغيّر.
+
+**In English**
+- **Daily history:** the app now records your position once a day (balances, money reserved for funds, gold, prices), so the
+  coming analytics can compare two dates. It starts on the day of this update; no earlier day is guessed.
+- Backups now carry the history, and restoring brings it back.
+- No number anywhere in the app changes.
+
+### Data, compatibility and rollback
+- **Data v9 → v10**, step-tracked and fail-closed like v8/v9 (`settings.v10Step`, `store/migrateV10.ts`). The ledger value
+  only gains the marker; every v9 number is unchanged (oracle diff 0). `@wealth_finance_state_backup_v9` is written
+  before migrating.
+- The history lives under its **own key** `@wealth_daily_snapshots`, never inside the ledger, so a damaged or oversized
+  history can never stop the ledger from loading (recording just pauses; the stored value is left untouched).
+- **Backups are schemaVersion 10** and carry the history; a v10 file in a v9 app is refused (UNSUPPORTED_VERSION);
+  v0–v9 files restore with no history; a damaged history in a file is left out and the ledger still restores.
+- **OTA rollback is not a data rollback:** after this update a v9 build fails closed on the phone's v10 data (by
+  design, as for v9). Fix forward, or restore `@wealth_finance_state_backup_v9` / an exported backup on a v9 build.
+- Before updating: export an encrypted backup.
+
+*For users*
+- Settings → البيانات → «السجل اليومي»: from when it records and how many days; «ابدأ سجل جديد» only if it is damaged.
+- Backup restore preview shows «السجل اليومي» (days in the file, «مفيش», or «مش سليم»).
+
+*Technical*
+- New: `store/dailySnapshots.ts` (pure: compact record format with interned ids and `SAME` sections, build / upsert one
+  record per date, validation that never throws, size planning), `store/useDailySnapshots.ts` (own key, load after the
+  ledger hydrated, serialized writes, restore / quarantine), `store/migrateV10.ts`; op `currentRateSnapshot` + finance
+  action `ensureCurrentRateSnapshot`; `SnapshotRunner` also watches reservations, unresolved movements and funds;
+  `createBackup({ dailySnapshots })`, `OpenedBackup.daily`, `BackupPreview.dailyDays`; Settings row; settingsUi
+  helpers (`dayCountPhrase`, `dailyLogLine`, `dailyPreviewLabel`, `dailyLogBroken`).
+- Tests: new `tests/dailySnapshots.test.ts` (42 tests) added to `npm run test:logic`; existing version-specific tests
+  updated for v10. 583 tests pass; `tsc` and `expo lint` clean; a production Android export builds.
+- Storage size (synthetic heavy user, every balance and the gold price moving daily): ≈ 553 bytes/day ≈ **197 KB/year**;
+  cap 1.5 MB ≈ 7 years. Found while measuring: a 20,000-transaction ledger is ≈ 6.4 MB as one value (TECHNICAL §15).
+- Docs: TECHNICAL (daily history, persistence keys, migrations, backups, tests, limitations), USER_GUIDE («السجل اليومي»),
+  the design doc (approved decisions, D1 override, D14, P7, the separate key).
+- This entry also fixes the heading of the goals-upgrade entry below (it was released; D13).
+
+---
+
+## 1.2.0 · data v9 (no migration) · released (OTA) — spending from a fund, goals achieved (branch `goals-upgrade`, merged in `4525885`)
 
 ### Release notes
 

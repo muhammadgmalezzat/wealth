@@ -1,5 +1,8 @@
 # Wealth — Technical Documentation
 
+> Current persisted-state version: **10** (daily snapshot history, 2026-11-26; see "Daily snapshot history" and §8).
+> The paragraph below is the original note from when this document was written at version 8.
+>
 > Written from the code as of persisted-state **version 8** (`store/migrations.ts → CURRENT_VERSION`), on branch
 > `currency-v8` (Phase B of `docs/architecture/CURRENCY_AND_FUNDS_DESIGN.md`: currency engine and precision). `main`
 > is still data v7 until Phase D is released (see "Release" in docs/CHANGELOG.md). Phases B (currency engine), C
@@ -120,9 +123,11 @@ components/
   assets/HoldingSheet       Holding details (value, cost, value difference, linked fund) + delete
   assets/assetsUi.ts        Pure: LOCATION_LABELS, ACCOUNT_TYPE_ICONS, holdingTitle, signedDifference, groupAccounts
   categories/CategorySheet  Add / edit / archive / restore / delete a category
-  analytics/                Analytics tab: analyticsUi.ts (pure helpers), sankeyLayout.ts (d3-sankey geometry),
-                            SankeyChart, TrendSection, BreakdownSection, NetWorthSection, MoneySections
-                            (money map · runway · funds · insights), AnalyticsControls, common.tsx
+  analytics/                Analytics tab: OverviewSection, SpendingSection, WealthSection (Phase 4), GoalsSection (5a), HealthSection + InsightList (5b), CashflowBars,
+                            SpendingFootprintCard, Sparkline, NetWorthChart, PeriodSheet, CompareRow, MoneySections
+                            (by country · runway), common.tsx; pure: analyticsUi.ts, overviewUi.ts,
+                            spendingUi.ts, wealthUi.ts, goalsUi.ts, healthUi.ts, insightsUi.ts, seriesLayout.ts (line / bars / donut / stacked geometry),
+                            sankeyLayout.ts, categoryIcons.ts
   dashboard/                SafeToSpendCard, MonthlySnapshot, RecurringCard (جاي قريب),
                             NetWorthCard (+ change vs last month), NextActionsCard,
                             homeInsights.ts (pure Home logic)
@@ -675,6 +680,349 @@ Exchange rates and gold prices come from free, key-less APIs called straight fro
 - `netWorthChange(state, now)`: live net worth − last month's snapshot (`pct` = change ÷
   |start|, null from 0); null without the snapshot.
 
+### Health indicators and insights (Phase 5b: `store/health.ts`, `store/insights.ts`, `components/analytics/{HealthSection,InsightList}.tsx`, `healthUi.ts`, `insightsUi.ts`, `app/insights.tsx`)
+
+- **Fifth chip «المؤشرات»** (health indicators, then «فلوسك تكفي لحد إمتى», moved here from «الثروة» unchanged).
+  **Insights** («ملاحظات»): the first `OVERVIEW_INSIGHTS` (3) under the Overview, every one on `/insights` (title
+  «الملاحظات»; it gets the period, alignment and currency as params; a section target returns to the tab with
+  `?section=`, handled by adjusting state while rendering). «الإنفاق» no longer shows notes.
+- **`healthView(state, { period, alignment, currency, now, dailyStore })`** (pure, memoized). NO composite score. Each
+  indicator: `value` (MetricValue), `change` (compareValues with `goodWhen: 'none'`: always a neutral tone), `inputs`
+  (the data used), `hidden` (not shown, and why), `second` (D4).
+
+  | Indicator | Formula | Shown when |
+  |---|---|---|
+  | `savingsRate` | (income − spending) ÷ income (comparePeriods); second line: without «من صندوق» (D4) | always (no income → no value) |
+  | `liquidityCoverage` (months) | free money at the period's measured end (the Overview's, `pointValues`) ÷ average monthly spending of the last 3 **complete** months before it (`completeMonthsBefore`: ended, on or before the end, tracked from day 1; one-time left out) | always; no complete month → no value; previous end without a record → no change |
+  | `emergencyCoverage` (months) | Σ active `type: 'emergency'` funds (`fundCurrent`, today's rates) ÷ the runway's average essentials (last 3 completed months with essentials, one-time left out; the NBA emergency basis) | an emergency fund exists; change unavailable (past fund values not recorded comparably) |
+  | `essentialCoverage` (×) | income ÷ spending in categories whose bucket is «أساسيات» | always (labelled «حسب تصنيف الفئات»); no income → no value |
+  | `budgetAdherence` | plan lines kept within their limit ÷ all lines, over the months of the period that have a plan (`planProgress`; the running month so far) | a plan with lines exists in the period |
+  | `cashflowConsistency` | surplus / deficit counts of the complete months in «التدفق الشهري»'s 6-month window (`cashflowChart`) | a complete month exists |
+  | `goalProgress` | active goals with a deadline that are reached or projected on/before it (`fundsProjection`) ÷ those goals | a goal with a deadline exists; change unavailable (past statuses not recorded) |
+
+- **`insightsFor(...)`** (pure, memoized, deterministic): structured items `{ id, key, range, numbers, currency, tone,
+  target, weight }`, ranked by `RULE_ORDER` then weight; the copy is `insightsUi.insightCopy` (headline with the numbers,
+  explanation, optional action label). Targets only open a screen (transactions drill, fund, plan, recurring, a chip):
+  never an action, transfer or reallocation. Rules and thresholds (exported constants):
+
+  | Rule | Fires when | Numbers from |
+  |---|---|---|
+  | `cashflow_warning` | the latest complete month of the 6-month window has net < −0.005 | that «التدفق الشهري» bar |
+  | `budget_overrun` | this month's plan has a line with remaining < −0.005 | `overspentLines` / `planProgress` |
+  | `liquidity_drop` | **liquid** money (reserved + free = what is in the accounts) at the previous measured end and at this end, both **recorded**, previous > 0, fell ≥ 20 % (not free money: reserving for a goal lowers free money without spending anything) | the Overview's «السيولة» at both ends |
+  | `goal_delay` | an active fund projected after its due date, or `fundStatus` behind | `fundsProjection` |
+  | `emergency_coverage` | an emergency fund exists and covers < 1 month (the NBA's rule) | the `emergencyCoverage` indicator |
+  | `spending_trend` | \|spending change\| ≥ 10 % (aligned), both sides ≥ 7 tracked days, no untracked / unaligned note | `comparePeriods` (the spending card) |
+  | `category_increase` | a category +≥ 20 % with the increase ≥ 5 % of the period's spending, previous > 0 (old rule) | the same comparison's category change |
+  | `savings_change` | \|period rate − own average since start\| ≥ 5 points, ≥ 2 months with income (old rule) | comparePeriods + `monthlyTrend` |
+  | `recurring_change` | a recurring rule's latest expense (in the period) differs ≥ 10 % from its previous one, same currency | the two transactions |
+  | `asset_concentration` | «الثروة»'s concentration note (≥ 50 %, ≥ 2 items) | `wealthView().concentration` |
+  | `one_time` | one-time spending ≥ 10 % of the period's spending (old rule) | `oneTimeSpend` |
+  | `net_worth_milestone` | net worth crosses a milestone (10k … 10M) upward between the period's first **recorded** day and today | `netWorthDailySeries` (the hero chart) |
+
+- The old `analytics.insights` (6 rules on the legacy period) and its tests are **deleted**; its thresholds live on in
+  the new rules (category increase, savings change, one-time; fund behind → goal delay; overspent months → cash-flow
+  warning; gold share → asset concentration at «الثروة»'s 50 %).
+- **Section chips** (`ChipScroller` in `components/ui/Chip.tsx`): one line that scrolls sideways, never wraps and never
+  truncates a label (`single` chips: one line, no shrink); right to left by `row-reverse` (the app has no I18nManager
+  RTL), so the selected chip is scrolled into view with `chipScrollOffset` (`components/ui/chipScroll.ts`, pure:
+  centred, clamped, 0 for unknown sizes) on first layout and whenever it changes (also from `?section=`).
+- No schema change, no data version bump.
+
+### «الأهداف» tab (Phase 5a: `store/goals.ts`, `components/analytics/{GoalsSection.tsx,goalsUi.ts}`)
+
+- **Fourth chip «الأهداف»**, shared pill / sheet / currency. Current figures (reserved, free, cards, closed funds) are
+  today's; the period drives the movements and the monthly chart.
+- **`goalsView(state, { period, currency, now, dailyStore })`** (pure, memoized):
+  - `summary`: liquid, reserved and free = the Overview's (`pointValues(today)`, free = liquid − reserved, decision 7);
+    reserved split into account-backed + legacy unresolved (native per currency, never assigned to an account), each
+    the sum of the live position's items valued and rounded exactly like `valuePosition`, so Σ per fund = reserved.
+    Counts: active goals, other active funds, achieved goals (the current `achievedAt`), archived. `atPeriodEnd`: when
+    the period ended before today, reserved that day from a daily snapshot, else unavailable with its reason (never
+    rebuilt from movements).
+  - `periodTotals` and per card `period` (fund currency and reporting): **contributions** (`isContribution`: 'reserve',
+    positive 'adjust'; an achieved goal's only up to the day it was achieved), **spending** («من صندوق»: 'spend'
+    movements dated by their expense, at its rates; a spend whose expense is gone by its movement's date,
+    `danglingSpends`), **released** ('release' + 'cover' + negative 'adjust'; `cover` the part that covered spending).
+    'reallocate' / 'follow_*' are none of the three. Contributions are never expenses (`periodTotals` untouched).
+  - `cards`: active funds by priority. `projection` = `fundsProjection` (the old «الصناديق» numbers, unchanged; it
+    gains the additive `paceMonths` and `hasSaving`); progress amount, remaining, the same in the reporting currency;
+    holdings (native + value); `requiredMonthly` (`fundRequiredMonthly`) only with a target date; `estimate` kind
+    `completed` · `projected` (paceMonths 0 = the running month only, said) · `no_saving` · `not_saving` (net pace ≤ 0).
+    Spending never lowers the pace (`countsAsSaving` excludes 'spend').
+  - `closed`: achieved (newest first) then archived funds; contributed (up to the achieved day), spent, what is still
+    reserved. The achieved date is labelled as the current status.
+  - `trends`: contributions per month ('all' in the reporting currency, each card in its currency), the same window as
+    «التدفق الشهري» (≥ 6 months to the period's end, the period's own months when longer); months before tracking or
+    before the fund was created are null (not drawn); the running month marked; `required` = the card's
+    `requiredMonthly` (a current figure, drawn as a dashed reference line and labelled so).
+- **Moved from «الإنفاق»:** `FundsSection` is removed; its cards are «أهدافك وصناديقك» here with the same numbers and
+  the same projected / completed wording (`projectionPhrase`); a fund without an estimate now says why. «الإنفاق» keeps
+  «ملاحظات».
+- **Honesty labels:** movements are dated by the day they were made; «من صندوق» is dated by its expense and goes away
+  when the expense is edited or deleted; a dangling spend is said; the achieved date is the current status.
+- No schema change, no data version bump.
+
+### «الثروة» tab (Phase 4: `store/wealth.ts`, `components/analytics/{WealthSection.tsx,wealthUi.ts}`, `seriesLayout.stackedLayout`)
+
+- **Third section chip «الثروة»** on the shared pill, sheet and currency segment (no extra controls). Today's figures
+  (composition, liquidity, currencies, accounts, gold) are **as of today whatever the period**; the period drives only
+  the two charts over time. The screen says so at the top.
+- **`wealthView(state, { period, currency, now, dailyStore })`** (pure, memoized on the ledger arrays, settings,
+  receivables, categories and the daily store; key = range + currency + today). No new formulas: every current item is
+  valued once with the live selectors (`accountValue`, `holdingValue`, `liabilityRemaining` converted at today's rates),
+  rounded to the reporting currency before summing (INV-7).
+  - `composition`: classes `bank / cash / wallet` (account type, accounts **above zero**), `gold`, `currencyHoldings`
+    (positive only, largest first, shares by largest remainder = 1000 tenths of `grossAssets`); `overdrawn` (accounts
+    below zero, subtracted apart, never a slice); `totalAssets` = the Assets hero; `liabilities` **null when none are
+    recorded** (shown «مش متسجّلة», never 0); `netWorth` = the Overview's net worth today.
+  - `liquidity`: liquid (accounts, signed) vs non-liquid (holdings) with a share of everything owned when both ≥ 0 and
+    no account is below zero; reserved and free money are the Overview's own figures (`pointValues(today)`), where
+    **free = liquid − reserved** (decision 7, defined once in `valuePosition`), so both tabs show the identical free
+    money and the three always reconcile exactly. Free money below zero is said.
+  - `exposure`: per currency the net native amount (accounts + currency holdings − liabilities, with its parts) and its
+    value; **gold is its own row** in grams with its value in the reporting currency next to them (priced in EGP, but
+    it moves with the gold price); shares of net worth only when net
+    worth > 0 and no row is negative (otherwise none, with the reason); the rate of one unit in the reporting currency
+    and `settings.rates.updatedAt` for freshness. The rows add up to net worth exactly.
+  - `accounts`: accounts above zero ranked by value with their share of everything owned (largest remainder over every
+    positive asset item, so accounts and holdings are on one scale), accounts below zero apart, empty ones counted.
+  - `concentration`: a neutral line when the largest class or account holds ≥ `CONCENTRATION_NOTE_TENTHS` (500 = 50 %)
+    and there are at least two items. Only the trigger; the copy states the share, never a rule or advice.
+  - `gold`: grams (total, per karat), value, today's price per gram per karat (in the reporting currency), and cost
+    **only for holdings with a recorded cost** (`hasRecordedCost`: `purchaseCost.amount > 0`; the add-asset form stores
+    an empty cost as 0): cost (at each purchase's rates, `holdingCost`), average cost per gram, value, difference;
+    uncosted grams are stated («التكلفة مش متسجلة»), never priced. Share of net worth (null when net worth ≤ 0). No
+    realised gain/loss: there is no gold sale transaction, and the screen says so. Price freshness:
+    `goldPriceUpdatedAt`, auto/manual, local premium.
+  - `history`: `netWorthDailySeries` over the period (to capped at today): liquid, gold, currency holdings,
+    liabilities and net worth per day from the daily snapshots and today (live); other days are null (gaps). `stack` =
+    the three asset layers, or null on a gap or a day with a negative layer (never clamped). D3 days keep
+    `ledgerDiverged` («اتعدّل بعد التسجيل»).
+  - `byLocation`: the old `moneyMap().byLocation`, unchanged. (`runway` was here until Phase 5b moved it to «المؤشرات».)
+- **Share bases (decision 2):** every share says what it is a share of. A block of shares carries a caption above its
+  rows (`shareBaseCaption`: «النسب من كل اللي تملكه» for the composition, the liquid split and the accounts; «النسب من
+  صافي الثروة» for the currencies); a share standing alone carries its base inline (`shareWithBase`: the donut centre,
+  the concentration line); gold's share is labelled «من صافي الثروة».
+- **Moved from «الإنفاق»:** «فلوسك تكفي لحد إمتى» (`RunwaySection`, unchanged; moved on to «المؤشرات» in Phase 5b) and the money map's by-country part
+  (`LocationSection`). The money map's liquid-by-currency rows became «العملات» (same native amounts and values) and its
+  gold-by-karat rows became «الذهب» (same grams and values). **One intended difference:** a holding without a recorded
+  cost no longer shows a cost of 0 and its whole value as a gain; its cost and difference are «مش متسجلة». «الإنفاق»
+  keeps «ملاحظات» («الصناديق» moved to «الأهداف» in Phase 5a).
+- **Charts:** the composition donut (`donutSlices`, tap a slice), two-part split bars, ranked bars, gold value over
+  time (`NetWorthChart` with the new `color` / `fill` / `title` props, from 2 recorded days), and the stacked «ثروتك
+  عبر الوقت» (`stackedLayout`: scale from 0, one area per run of stackable days, a lone day as a thin bar, nothing in
+  gaps, straight segments, time left → right). All `react-native-svg`; no new dependency.
+- Not in this phase: the attribution waterfall, investments, any schema change (no data version bump).
+
+### «الإنفاق» tab (Phase 3: `store/spending.ts`, `store/shares.ts`, `components/analytics/SpendingSection.tsx`, `spendingUi.ts`)
+
+- **One period system:** the old controls are gone; both chips share the pill, the sheet (D6 remembered preset), the
+  currency segment and the screen state. «الإنفاق» adds the switch «اشمل المصاريف اللي لمرة واحدة» (default on) and its
+  own period A.
+- **`spendingView(state, { period, alignment, currency, includeOneTime, previous? })`** (memoized): `comparePeriods`
+  (flows; `previous` = a chosen period A), `categoryShares` (every category, largest first, tenths of a percent by
+  largest remainder over ALL categories = 1000), the footprint (top 4 + rest, built on the same shares, so a category
+  shows the same % on both tabs), the trend (`spendingByDay`: each tracked, measured day; a day without spending is a
+  real 0; weeks from Saturday beyond `MAX_DAILY_BARS` = 92 days; `average` = spending ÷ bars = the card's average daily
+  spending), `spendingByAccount` / `spendingByCurrency` (native totals + value as recorded), `oneTimeSpend` (whatever
+  the toggle says) and its share, «من صندوق» / free money (Phase 1b metrics). All from `store/analytics.ts`' `scan`
+  (rows now carry account, currency and native amount), so every breakdown adds up to `periodTotals(...).expense`.
+- **Screen:** «فلوسك راحت فين» (own SVG donut `donutSlices` / `sliceAt`, total in the centre, a tapped slice shows its
+  amount, share and change; the ranked list with icon, bar, amount, share and change; taps open the category's
+  transactions), «المصروف يوم بيوم» (`singleBars` with a dashed average line, tap for a day), «قارن بند» (a category
+  across A and B, `compareCategory`), «اتصرف من فين» (by account / currency), «اتدفع منين» (funds vs free, one-time).
+  Then the sections kept from the old tab — «ملاحظات», «الصناديق» (and, until Phase 4 moved them to «الثروة»,
+  «خريطة فلوسك» and «فلوسك تكفي لحد إمتى»; «الصناديق» moved to «الأهداف» in Phase 5a) — on `legacyPeriodOf(period)` (the old preset for this month / 3 / 6 / 12 months / since start, a custom range otherwise),
+  so their numbers are exactly the old ones.
+- **Removed** (replaced): `AnalyticsControls`, `SankeyChart` (→ the donut), `TrendSection` (→ «التدفق الشهري» on the
+  Overview), `BreakdownSection` (→ the ranked list), `NetWorthSection` (→ the hero's «شهري» view). The pure helpers
+  they used (`spendingFlow`, `monthlyTrend`, `sankeyLayout`, `stackedFlowSegments`) stay, still tested.
+- **Overview hero «يومي / شهري»:** the monthly view is `overview().monthly`: the old `netWorthSeries` (all locations,
+  estimated included) per month, gaps for months without a snapshot, at most 24 months ending with the period's last
+  month; every point is labelled «تقديري» with «كل نقطة تقديرية: آخر قيمة شافها التطبيق في الشهر، مش آخر يوم فيه
+  بالظبط». Same `NetWorthChart` (now with `labelOf`, `tag`, `gapText`, `hint`).
+- A pill of a "previous" period reads «الفترة اللي فاتت ▾» (`PeriodPill previous`), never its preset's name.
+- **The one difference from the old screen** (approved definition, Phase 1b): figures are measured up to today while
+  a period runs, so a row dated after today no longer counts in this month's spending (tested).
+
+### Overview charts (Phase 2b: `store/cashflowCharts.ts`, `components/analytics/{CashflowBars,SpendingFootprintCard,Sparkline}.tsx`, `categoryIcons.ts`)
+
+Transaction-based, so exact from day one (no daily snapshots). Below the six cards, in this order:
+
+- **«التدفق الشهري»** (`cashflowChart(state, period, { currency })`): income vs spending bars from `periodTotals` per
+  bucket (transfers, exchanges, fund allocations, gold purchases never count; fees are spending; one-time included like
+  the cards). Periods of 31 days or less → **Saturday weeks** clipped to the period; longer → **calendar months**, at
+  least the last 6 up to the period's last month, the period's own months when longer. A month the period starts
+  inside is split at that day, so the bars inside the period (`inPeriod`) add up **exactly** to the income and spending
+  cards (tested for every preset × EGP / SAR / USD). Buckets before the tracking start are not drawn (no zero bars);
+  `dataStart` says where the data starts. The running bar is faded with a dashed outline («العمود الباهت لسه شغال»).
+  Touch / drag shows a bar's income, spending, net and savings rate (defaults to the running or last bar). Under it:
+  average income and spending per **complete** bar (not running, not partial) and «شهور بفايض / بعجز». Own SVG
+  (`groupedBars`: zero stays zero, round axis from 0, time left → right like every chart).
+- **«بصمة الإنفاق»** (`spendingFootprint(comparison)`): the period's spending by category (the comparison's own
+  category totals): top 4 + «باقي الفئات (n)»; one stacked bar (largest on the right) and a tile per part with its icon,
+  share, amount and change (`changeLine`, decision 3). Shares in tenths of a percent by largest remainder, so they add
+  up to exactly 100.0 %; amounts add up to the spending card exactly. «باقي الفئات»'s change compares the same categories
+  before. A tile opens its transactions (`/period-transactions`; the rest = every category but the top ones). A period
+  with no data says so (total `null`), one with no spending says «مفيش مصروف».
+- **Sparklines** (`Sparkline`, `sparkLayout`): income, spending and net cards always show the **last 6 calendar months**
+  up to the period's end (`cashflowChart(..., { unit: 'month', minMonths: 6, followPeriod: false })`), the running month
+  as a hollow dot not joined to the line; the free-money and reserved cards only once the period has at least 7
+  recorded days (`MIN_SPARK_DAYS`, from the daily series, gaps kept).
+- **Colours** (`categoryIcons.ts`): income `primary` (emerald), spending `chartSky`, reserved `primary900`, everywhere;
+  footprint hues `chartSky`, `chartViolet`, `chartRose`, new token **`chartLime`** (in the contrast test), rest
+  `textMuted`; never emerald or gold for a category. Icons: the default categories by id, any other by its bucket.
+- The daily series now carries every point metric per day (`SeriesPoint.metrics`).
+
+### Overview tab and Compare screen (Phase 2: `store/overview.ts`, `components/analytics/{OverviewSection,NetWorthChart,PeriodSheet,CompareRow}.tsx`, `overviewUi.ts`, `seriesLayout.ts`, `app/compare.tsx`, `app/analytics-metric.tsx`)
+
+- **Section chips** on the Analytics tab: «نظرة عامة» (new, default) and «الإنفاق» = the existing Analytics screen,
+  **unchanged**, with its own controls, until Phase 3 replaces it.
+- **Overview header:** the period pill «الشهر ده ▾» + the dates measured («… · لسه شغال», pay-cycle length, «الدورة دي
+  فيها راتبين», «بداية اخترتها بنفسك») → `PeriodSheet`: every preset, custom range, the pay-cycle start (preview through
+  `resolvePeriodChoice`, saved with `setAnalyticsPreferences`), and while the period is running the switch «قارن بالفترة
+  اللي فاتت كلها» (D10 option). The chosen preset is remembered (D6); custom dates, the alignment and the currency are
+  screen state. A currency segment, and «قارن وضعك المالي ⇄» → `/compare`.
+- **`overview(state, { period, alignment, currency, now, dailyStore })`** composes the engine only: `comparePeriods`
+  (flows), `pointValues` at the current side's measured end (today while running) and the previous side's measured end
+  (aligned: same day of the previous period), `compareValues` between them for every point metric, the daily series,
+  the first recorded day, and the open receivables (only when the end date is today; informational, never added).
+- **Hero:** net worth now (or at the period's end), its quality chip, the change line, "عن <date>" + quality, the daily
+  chart (`NetWorthChart`, own SVG on `react-native-svg`: one path per run of recorded days, gaps never bridged or
+  zero-filled, a lone day is a dot, straight segments, time left → right; touch / drag shows the day's value or «مفيش
+  تسجيل اليوم ده»; under 2 recorded days a sentence explains the history starts with the daily record), the prices'
+  freshness and the receivables line.
+- **Six cards:** income, spending, net (flows, `comparison.metrics`), savings rate (+ «من غير مصاريف الصناديق: x%» only
+  when some spending came from funds, D4), free money and reserved (point metrics). Each: value or the reason it has
+  none, a quality chip when not recorded, the change line and «عن الفترة اللي فاتت» / «لحد نفس اليوم…» / «عن <date>». Tap:
+  income / spending open `/period-transactions` for the measured range; the others open the placeholder
+  `/analytics-metric`.
+- **«فلوسك فين»:** liquid with reserved and free money under it (a bar: reserved in gold, free in emerald), non-liquid
+  (gold + currency holdings: point metric `nonLiquid`), liabilities when any, net worth, and «المحجوز جزء من السيولة، مش
+  فلوس زيادة عليها».
+- **Change lines (`changeLine`, decision 3):** the arrow and colour follow the direction, «مستقر» under the threshold, but
+  the absolute change is **always shown with its real value**; a percentage only when valid; «جديد» on a zero base,
+  «اتحوّل من سالب لموجب / من موجب لسالب» on a sign flip; rates in points (small ones keep their digits, «أقل من 0.01
+  نقطة»). A missing side shows its reason (`reasonText`) instead. Never NaN / Infinity (fuzz-tested).
+- **Compare (`/compare`, «قارن وضعك المالي»):** «فترة بفترة» / «تاريخ بتاريخ» and the currency. Mode A: pills for A and
+  B (B = the remembered preset, A = the period before B unless chosen), «بدّل أ و ب ⇄» (B becomes A's dates as a custom
+  range), «أ = الفترة اللي قبل ب», «لحد نفس اليوم» / «أ كلها» while B runs, the measured A dates, notes (partial / missing
+  history, A still running), then every flow metric and the 5 categories that changed most as rows (A, B, change,
+  quality). Without a period A the reason is said once and rows show «—». Mode B: dates A and B (default: the first
+  daily record, or 30 days ago; today), swap, «بأسعار كل يوم» / «بأسعار ثابتة» with what it means, a banner when a date is
+  before the daily history («السجل اليومي بيبدأ من …»), a banner when a recorded day's balances were edited later, and
+  the point metrics as rows. Always from A to B.
+- `selectors.transactionAccountEffects(tx)`: the per-transaction balance rule, now shared by `accountNetFlow` (unchanged
+  output) and `netWorthDailySeries` (`store/history.ts`: one point per day up to today; recorded days valued with D3
+  ledger balances in one pass over the date-sorted ledger, equal to `pointValues`; gaps `null`; memoized).
+
+### Analytics engine (`store/periods.ts`, `store/comparison.ts`, `store/history.ts`, `store/memo.ts`, Phase 1b)
+
+Used by the Overview tab and the Compare screen (Phase 2). The «الإنفاق» section still runs on `store/analytics.ts`'s own
+`resolvePeriod` / `previousPeriod`, unchanged. Pure, read-only, memoized. Design:
+`docs/architecture/PROFESSIONAL_ANALYTICS_AND_COMPARISON_DESIGN.md` §7–9.
+
+- **Periods** (`store/periods.ts`): presets `thisWeek` · `lastWeek` · `month` (default) · `lastMonth` · `3m` · `6m` ·
+  `12m` · `thisYear` · `lastYear` · `sinceStart` · `payCycle` · `custom`. `AnalyticsPeriod { preset, from, to,
+  nominalFrom, nominalTo, inProgress, today, cycle?, notes }`; notes `clamped_to_tracking` (starts at
+  `trackingStartDate` instead), `before_tracking` (ends before it: no data, never zeros), `in_progress`, `no_salary`,
+  `cycle_override`, `multiple_salaries`. Weeks start on **Saturday** (D5: `weekStart`). `previousAnalyticsPeriod` = the
+  same span right before (calendar month before, the N months before, the year before, same number of days for
+  custom, the cycle before; `null` for since-start and the first cycle). `coverageOf` → `{ trackedFrom, elapsedDays,
+  totalDays, complete }`. `alignToElapsed` (D10) cuts the previous period to the current one's elapsed days, never past
+  its own end (31 Mar → end of Feb). Only the local calendar date of `now` counts (tested under six time zones and
+  DST days).
+- **Pay cycle (D1):** salary receipts = incomes in «راتب» + collections of a `salary` receivable (any category), on
+  their receipt date, not after today (`salaryReceipts`, memoized). A new cycle starts at a receipt ≥ `MIN_CYCLE_DAYS`
+  (20) after the current cycle's start; closer receipts join it (`multiple_salaries`). A cycle runs to the day before
+  the next; the last is open (to today, in progress). No receipt → the calendar month (`no_salary`). **Manual
+  override** `settings.payCycleStartOverride` (a preference, never a ledger change): opens a cycle on its date and
+  absorbs every detected receipt less than 20 days from it (either side); ignored when in the future.
+- **Preferences** (op `setAnalyticsPreferences`, store action of the same name; settings only, optional fields, **no
+  data version change**): `settings.analyticsPeriod` = the remembered preset (D6; never `custom` → `INVALID_KIND`;
+  `null` forgets it; `preferredPreset` falls back to `month`), `settings.payCycleStartOverride` (a date key not after
+  today, else `INVALID_DATE`; `null` clears). Both round-trip through backups.
+- **Change rules** (`compareValues`, `store/comparison.ts`): `Change { previous, current, delta, pct, pp, direction,
+  reason?, tone, quality }`. Amounts: `delta` rounded in the currency; `pct = delta ÷ |previous|`, **null** on a zero
+  base (`zero_base`) or a sign flip (`sign_flip`), so never ±∞; flat below max(0.005, 1 % of |previous|). Ratios
+  (savings rates): `pp` in points, never a % of a %; flat below 0.1 point. A side without a value → everything null,
+  `reason: 'unavailable'`. `tone` from the metric's `goodWhen` (spending, reservations: always neutral). `quality` = the
+  weaker side (`recorded` > `reconstructed` > `estimated` > `unavailable`).
+- **Mode A** (`periodSide`, `comparePeriods`): flows from the existing `periodTotals` (so transfers, exchanges, gold
+  purchases and fund allocations are never income or spending; fees are spending), measured from the (clamped) start
+  to the end, or to today while in progress. Metrics: `income`, `expense`, `net`, `savingsRate`, **D4**
+  `savingsRateExFundSpending` = (income − spending from free money) ÷ income, `avgDailySpending` (÷ tracked days
+  measured), `expenseFromFunds` («من صندوق»: each expense's `spend` movements at the expense's own rates, same one-time
+  rule), `expenseFromFreeMoney`, `fundContributions` (`isContribution`, the Q6 rule now exported from selectors). A
+  side `before_tracking` is all `unavailable`. `comparePeriods` defaults to the preset's previous period and, while the
+  current one is in progress, to **elapsed-days alignment** (`alignment: 'full'` = the whole previous period, noted
+  `current_in_progress`); notes `previous_partly_untracked` / `previous_untracked` add `earliestReliable` (the tracking
+  start). Category changes: union of both sides; a tracked side that spent nothing has a real 0, an untracked side is
+  unavailable.
+- **Mode B** (`store/history.ts`): `positionAt(state, dailyStore, date, now)` → `live` (today: the current state),
+  `daily` (a daily snapshot of that date: recorded; per D3 account balances come from the current ledger as of that
+  date and `ledgerDiverged` flags a difference; reservations, holdings, liabilities and prices from the snapshot; a
+  missing rate snapshot → its historical value is `rates_missing`), `ledger` (no snapshot: balances, holdings by
+  purchase date and liabilities from the ledger; **reserved / free money unavailable**) or `none` (`before_tracking`,
+  `future`). `valuePosition(position, prices, to)` values a native position exactly like the live selectors (tested
+  equal to `netWorth`, `liquidTotal`, `holdingsTotal`, `liabilitiesTotal`, `totalAssets`). **Free money = liquid −
+  reserved in the reporting currency** (decision 7, Phase 4 review), so liquid, reserved and free money reconcile
+  exactly on every analytics screen (Overview cards and sparklines, Compare, «الثروة»). It used to value each
+  currency's free amount separately, which with several currencies could differ by a rounding cent (two SAR accounts
+  of 0.01: 0.13 + 0.13 = ج.م 0.26, but 0.02 SAR at once = ج.م 0.25). The selectors outside Analytics
+  (`unassignedByCurrency`, `runway`, Home) still work per currency and are unchanged.
+  `compareDates(..., { method })`: `historical` (each date at its own recorded prices; a ledger date at today's prices,
+  labelled `estimated`) or `constant` (both at the later date's recorded prices; ledger balances `reconstructed`,
+  holding-based figures never better than `estimated`; no recorded prices for the later date → unavailable).
+  Metrics: `netWorth`, `totalAssets`, `liquid`, `reserved`, `freeMoney`, `goldValue`, `currencyHoldings`,
+  `liabilities` (reservations never add to assets, INV-A4). Monthly net worth snapshots are not used here.
+- **Memoization** (`store/memo.ts`, `memoOn`): caches keyed on the identity of every collection read (the store
+  replaces an array on any change, so a backdated insert or an edit always recomputes), at most 64 entries per key.
+
+### Daily snapshot history (`store/dailySnapshots.ts`, `store/useDailySnapshots.ts`, data v10)
+
+Phase 1a of `docs/architecture/PROFESSIONAL_ANALYTICS_AND_COMPARISON_DESIGN.md`. A read-only **observation** of the
+money positions once per local date, recorded from data v10 on and **never backfilled**: a day the app wasn't opened
+has no record, and nothing is interpolated or carried forward. Nothing reads it yet (analytics will, from Phase 1b);
+no money figure ever does.
+
+- **What a record holds** (all native, nothing converted): every account's balance (`accountBalance`, archived ones
+  included); every non-zero reservation per (fund, account) in the account's currency (exactly `reservation()`);
+  non-zero legacy unresolved reservations per (fund, currency), never assigned to an account; gold holdings (karat,
+  grams) and currency holdings (currency, quantity); liabilities remaining; the achieved fund ids; the ledger
+  fingerprint (transaction count, latest `updatedAt`, to detect later edits of the past, D3); the **rate snapshot id**
+  of the current rates (a reference into `rateSnapshots`, never a copy) and `settings.rates.updatedAt`; the gold prices
+  (24k, 21k, local premium, source auto/manual, `goldPriceUpdatedAt`, the world USD/oz price when known); a record
+  schema version (`v: 1`) and the observation time.
+- **One record per date (D2 a):** `syncDailyStore(store, state, now, rateSnapshotId)` upserts **today's** record
+  (the last observation of the day is kept), appends on a new date, never touches a past date, does nothing when the
+  clock is behind the last recorded date, and returns `null` when nothing changed (so nothing is written).
+- **Compact format** (`DailySnapshotStore { format: 1, ids, days }`): entity ids are interned once in `ids` and records
+  refer to them by index; entries are tuples; a section equal to the previous record's is stored as `0` (`SAME`) and
+  resolved by `resolveDailyRecord` / `expandDailyRecord` / `dailySnapshotOn` (the first record is always complete).
+  Measured (test "storage size"): a heavy synthetic user (14 accounts, 25 funds, ~40 reservations, 12 holdings, every
+  balance and the gold price moving daily) ≈ 553 bytes/day ≈ **197 KB/year**; a full record ≈ 1.36 KB.
+- **Its own storage key** `@wealth_daily_snapshots`, never inside the ledger value: the ledger never reads it, so a
+  damaged, unreadable or oversized history can never stop the ledger from loading. `useDailySnapshots` (a separate,
+  non-persisted zustand store) holds `status` and the store. `loadDailySnapshots()` runs only **after** the ledger
+  hydrated; `parseDailyStore` never throws: nothing stored → empty; > `MAX_DAILY_READ_BYTES` (3 MB) → `oversized`
+  (not parsed); bad JSON / shape / indices / dates not increasing → `invalid`; a failing read → `unreadable`. In
+  those states recording **pauses** and the stored value is left exactly as it is. Settings → البيانات → «السجل
+  اليومي» shows the state; only while it is broken it offers «ابدأ سجل جديد» (confirmation), which copies the old value
+  to `@wealth_daily_snapshots_quarantine_<ISO>` and starts empty (a value that can't even be read back is removed).
+- **Writing:** `recordDailySnapshot()` (serialized; no-op unless the history is ready and the ledger hydrated) calls the
+  finance action `ensureCurrentRateSnapshot()` (op `currentRateSnapshot`: appends the current table to `rateSnapshots`
+  only if new, nothing else), then `planDailyWrite` → `none` / `write` / `full`. A write that would pass
+  `MAX_DAILY_STORE_BYTES` (1.5 MB, ≈ 7 years for the heavy user) is refused (`full`: recording pauses, nothing lost). A
+  failed `setItem` → `write_failed`, retried on the next change.
+- **Triggers** (`SnapshotRunner`): after the ledger hydrated (load, then record), on foreground, and 1.5 s after the
+  last change to accounts, transactions, holdings, liabilities, **reservations, unresolved movements, funds** or
+  settings.
+- **Backups:** the history goes into the same file (§12). **Restore** replaces it with the file's (empty for a file
+  without one) after copying the current value to `@wealth_daily_snapshots_backup_before_restore`; the dev-only
+  opening-data import empties it the same way.
+
 ### Analytics (`app/(tabs)/analytics.tsx`, `store/analytics.ts`, `components/analytics/`)
 
 The "التحليلات" tab (between الخطة and الصناديق). **Every number comes from pure, unit-tested selectors
@@ -1029,7 +1377,7 @@ erDiagram
   Every action calls a pure function from `operations.ts` with `get()` and the context
   `{ newId: expo-crypto randomUUID, now: () => new Date() }`, then `set(patch)`. Actions throw
   `FinanceValidationError`; UI wraps them with `runAction` (Arabic alert).
-- `persist` middleware: key **`@wealth_finance_state`**, `version: CURRENT_VERSION` (8),
+- `persist` middleware: key **`@wealth_finance_state`**, `version: CURRENT_VERSION` (10),
   `partialize` = `dataOf()` (data only; no actions or `hasHydrated`).
 - Storage: `deviceStorage` wraps AsyncStorage (and records whether the read found nothing = a fresh
   install). The persist options come from `createPersistOptions` in `store/hydration.ts` (pure, no React
@@ -1051,7 +1399,7 @@ erDiagram
   `.catch`, the old `onRehydrateStorage` callback ignored the error and called `setState`, and zustand
   persisted the seed over the real data at launch (reproduced in a scratch script). The pre-migration copy
   `@wealth_finance_state_backup_v<N>` is still written before each migration (not for refused newer data).
-- **A version-8 payload from an earlier build.** Data v8 was built over several commits, so a device can hold a payload stored at version 8 that lacks later parts (`settings.v8Step` says how far it got). `createPersistOptions` takes a `normalize` hook (zustand's `merge`) that runs `applyV8Steps` on every hydration: a complete payload comes back unchanged, an older one is completed, and a step that throws fails closed like a failed migration. Before completing it the store copies the raw payload to `@wealth_finance_state_backup_v8_before_step_{N}`. Data v9 works the same way: `normalize` runs `applyV9Steps(applyV8Steps(…))`, and a version-9 payload with `settings.v9Step` below `LATEST_V9_STEP` is first copied to `@wealth_finance_state_backup_v9_before_step_{N}`. A version-8 payload goes through `migrate` instead, which writes `@wealth_finance_state_backup_v8` before anything else.
+- **A version-8 payload from an earlier build.** Data v8 was built over several commits, so a device can hold a payload stored at version 8 that lacks later parts (`settings.v8Step` says how far it got). `createPersistOptions` takes a `normalize` hook (zustand's `merge`) that runs `applyV8Steps` on every hydration: a complete payload comes back unchanged, an older one is completed, and a step that throws fails closed like a failed migration. Before completing it the store copies the raw payload to `@wealth_finance_state_backup_v8_before_step_{N}`. Data v9 works the same way: `normalize` runs `applyV9Steps(applyV8Steps(…))`, and a version-9 payload with `settings.v9Step` below `LATEST_V9_STEP` is first copied to `@wealth_finance_state_backup_v9_before_step_{N}`. A version-8 payload goes through `migrate` instead, which writes `@wealth_finance_state_backup_v8` before anything else. Data v10 likewise: `normalize` runs `applyV10Steps(applyV9Steps(applyV8Steps(…)))`, a version-10 payload with `settings.v10Step` below `LATEST_V10_STEP` is first copied to `@wealth_finance_state_backup_v10_before_step_{N}`, and a version-9 payload goes through `migrate` (copy `@wealth_finance_state_backup_v9` first).
 - **SSR guard:** `isServer = Platform.OS === 'web' && typeof window === 'undefined'` → a no-op
   storage and `skipHydration: true`, so nothing touches AsyncStorage during web server rendering.
   (`web.output` is `"single"` today, so there is no server rendering, but the guard stays.)
@@ -1074,6 +1422,10 @@ erDiagram
 | `@wealth_finance_state` | Every state change (persist) |
 | `@wealth_finance_state_backup_v{N}` | Before migrating persisted data from version N (raw payload) |
 | `@wealth_finance_state_backup_v8_before_step_{N}` | Before a version-8 payload that had only N of the v7 → v8 sub-steps is completed (raw payload) |
+| `@wealth_finance_state_backup_v9_before_step_{N}` / `…_v10_before_step_{N}` | Same for v9 / v10 sub-steps |
+| `@wealth_daily_snapshots` | The daily snapshot history (data v10): its own key, written by `recordDailySnapshot` / restore |
+| `@wealth_daily_snapshots_backup_before_restore` | Before a restore (or the dev opening-data import) replaces the history |
+| `@wealth_daily_snapshots_quarantine_{ISO}` | «ابدأ سجل جديد»: the unusable history, moved aside untouched |
 | `@wealth_finance_state_backup_before_import` | Before "استيراد البيانات الافتتاحية" |
 | `@wealth_finance_state_backup_before_restore` | Before restoring a backup file |
 
@@ -1095,6 +1447,7 @@ greater than the stored one. Used by `persist.migrate` **and** by backup restore
 | v6 → v7 | `netWorthSnapshots ??= []`, `actionDismissals ??= []`, `monthlyReviews ??= []`; then every past month from `trackingStartDate`'s month (at most 36) up to the month before `now` that has no snapshot gets an `estimated` one from `netWorthAsOf(month end)` at the current rates/prices, `takenAt = now`. The current month is left to the SnapshotRunner. Existing snapshots are never changed. |
 
 | v7 → v8 | `applyV8Steps`: eight ordered, idempotent sub-steps (below). v0 → v7 are frozen in `migrateToV7` and run first for older data. |
+| v9 → v10 | `applyV10Steps` (`store/migrateV10.ts`, `settings.v10Step`, `LATEST_V10_STEP = 1`): step 1 `separateDailyHistory` only marks the data; a ledger value that carries `dailySnapshots` inline **throws** (the history lives under its own key). Nothing else changes (v9 oracle report diff 0). The bump exists so that older builds refuse v10 data and v10 backup files (which carry the history) instead of silently restoring or saving without it. No backfill. |
 | v8 → v9 | `applyV9Steps` (`store/migrateV9.ts`, `settings.v9Step`, `LATEST_V9_STEP = 1`): step 1 `receivables` adds `receivables: []` when missing. A list that is not a list of records, or any receivable link that breaks INV-9…11, **throws** (fail-closed: the store refuses the data untouched). No amount, transaction or reservation changes: the v8 oracle report is identical (diff 0). `migratePersistedState` runs `applyV9Steps` after every chain (v0 → v7 → v8, and version 8 / 9 payloads). |
 
 Idempotence rules: v2→v3 … v6→v7 only fill missing values and keep existing ones, so
@@ -1463,7 +1816,12 @@ File (`wealth-backup-YYYY-MM-DD.json`):
   "payload": { "kdf": "pbkdf2-sha256", "iterations": 200000,
                "salt": "hex(16B)", "nonce": "hex(12B)", "ciphertext": "hex" } }
 ```
-- Plain exports carry the data object as `payload` (`dataOf(state)`).
+- Plain exports carry the data object as `payload` (`dataOf(state)`). From v10 the payload (plain or inside the
+  ciphertext) also carries `dailySnapshots` (the daily history, when it could be loaded). `openBackup` takes it out
+  **before** migrating the ledger and validates it on its own (`validateDailyStore`): `OpenedBackup.daily` is
+  `included` / `none` (older file or exported without one) / `invalid` (left out — the ledger still restores, and the
+  preview row «السجل اليومي» says «مش سليم»). A pre-v10 file carrying `dailySnapshots` is `INVALID_FILE`. A v10 file in
+  a v9 app is `UNSUPPORTED_VERSION`.
 - Encryption: AES-256-GCM (`@noble/ciphers`), key = PBKDF2-SHA256(password, salt, 200 000 iters, 32 B)
   (`pbkdf2Async`, yields to the UI). AAD = `app|schemaVersion|exportedAt|deviceId`, so header
   tampering fails decryption. Salt/nonce from `expo-crypto getRandomBytes`. The password is never stored.
@@ -1538,7 +1896,7 @@ File (`wealth-backup-YYYY-MM-DD.json`):
 
 ## 14. Testing
 
-`npm run test:logic` → `tsx --test tests/logic.test.ts` (362 tests, ~20 s; the encrypted round
+`npm run test:logic` → `tsx --test tests/logic.test.ts tests/dailySnapshots.test.ts tests/analyticsEngine.test.ts tests/overview.test.ts tests/charts.test.ts tests/spending.test.ts tests/wealth.test.ts tests/goals.test.ts tests/insights.test.ts` (803 tests on 2026-12-03, ~20 s; the encrypted round
 trip uses the real 200k-iteration KDF). Suites: migrations (v0–v7), net worth, funds, unassigned,
 month summary, transfers, validation, one fund per holding, set current balance, editFund,
 parseAmount, transaction lists, editing transactions, day labels, allocation/cover/sinking,
@@ -1566,6 +1924,34 @@ rate changes, Sankey balance / top-5 / drill totals, trend, breakdown with previ
 series by location and estimated points, money map, runway, fund projections, every insight trigger and the
 limit of 5, drill params), snapshot breakdowns, and the Analytics UI helpers (compact numbers, axis, phrases,
 stacked fallback, Sankey layout), and dark theme contrast (text, emerald, gold, warning, danger and chart colours on every ground; dark-on-emerald for primary buttons).
+
+Insights and health suites (Phase 5b, `tests/insights.test.ts`, 33 tests): every insight rule fires exactly at its threshold and not just below it (cash-flow −0.01 / 0, budget +0.01 / at the limit, liquid money −20 % / −19.99 % and a large reservation without spending never firing (it fails against the old free-money rule), goal late / reached / no date, emergency under / at 1 month, spending ±10 % / 9.999 %, category 20 % / 19.999 %, savings gap, recurring ±10 % / 9.99 %, concentration, one-time 10 % / 9.999 %, milestone crossed / not), each citing the same numbers as its card (cash-flow bar, plan line, the Overview's free money, fundsProjection, the emergency indicator, the spending card, the category list, the hero series); no insight on an empty ledger, before tracking, or without a record where one is needed; 7 tracked days; no NaN for every preset × currency; ranking and the Overview cut; determinism; copy without advice words; the chip scroll offset (centred, clamped, never NaN). Indicators: every formula against its source selector (comparison, Overview free money, runway, cashflowChart, planProgress, fundsProjection), complete months (tracking mid-month excluded), hidden when unsupported, neutral changes, no judging words. A threshold shifted on purpose (20 % → 21 %) made a test fail.
+
+Goals suites (Phase 5a, `tests/goals.test.ts`, 31 tests): in EGP, SAR and USD Σ of every fund's reservations = the Overview's reserved and account-backed + legacy = reserved; reserved + free = liquid exactly (incl. a rounding trap) and free = the Overview's; the cards are exactly `fundsProjection` in priority order and the old wording; contributions / spending / releases apart (a month's figures, = the engine's fundContributions except an achieved goal's later ones), contributions never change spending, spending never changes the pace, spending dated by its expense (backdated, dangling), covers; before tracking → null; native vs reporting, remaining, required only with a date, every estimate reason; achieved / archived (out of the cards, contributions only up to the achieved day, reopened counts again); reserved at a past period end only from a daily snapshot; the trend (not drawn before the fund or tracking, the running month, required line, = the period's contributions); no NaN for every preset × currency; read-only; empty; copy.
+
+Wealth suites (Phase 4, `tests/wealth.test.ts`, 45 tests; the cross-tab check is in `tests/overview.test.ts`: the Overview and «الثروة» show identical free money = liquid − reserved for a SAR case with a rounding trap, in three currencies, and a recorded day follows the same rule): decision 7 (free = liquid − reserved, exact, incl. a two-account SAR case where the per-currency figure would show a one-cent gap, and reservations in several currencies × three reporting currencies), decision 2 captions, decision 3 gold value; in EGP, SAR and USD the composition's net worth = the Overview's net worth = `netWorth`, total assets = the Assets hero, the exposure rows add up to net worth; gold value = Σ `holdingValue` (the Assets screen) = the money map's, per-karat grams and values equal the old rows; liquid / reserved / free equal the Overview, reserved + free = liquid; shares = 1000 tenths (classes, exposure, liquid split, accounts + holdings) and none (never NaN) when net worth ≤ 0 or a currency is negative; liabilities null when untracked, a real 0 when paid off; receivables apart and changing nothing; reservations never add to assets (INV-A4); an overdraft subtracted apart; class and ranking order; concentration only from the threshold with two items, neutral text; native amounts unchanged by the reporting currency (INV-A2); gold cost only where recorded (partial and none), share of net worth; history gaps null, today live = the composition, no record → only today, a negative layer not stacked; runway and by-country equal the old selectors; read-only on a deep-frozen state (INV-A1); stacked geometry (gaps, lone bar, zero floor, no NaN); copy. Not yet walked through in a browser or on a device (see the Phase 4 notes in CHANGELOG).
+
+Spending suites (Phase 3, `tests/spending.test.ts`): the kept sections get exactly the old period; for every preset × three currencies × the one-time toggle the total, every category, one-time and income equal the old functions; every breakdown (days, accounts, currencies, sources, categories) adds up to the card; the documented future-dated difference; shares = 1000 tenths, the donut is the footprint, the same % on both tabs; largest remainder; the daily / weekly trend and its average; A vs B incl. a chosen A; the one-time toggle; the monthly view equals the old net worth points with gaps; donut and bar geometry; copy. A web walkthrough (production export, the synthetic test world) checked the tab and the monthly view.
+
+Chart suites (Phase 2b, `tests/charts.test.ts`): the bars inside the period equal the income and spending cards for every preset × three currencies (none for a period before tracking), excluded movements, no bars before tracking and `dataStart`, the 6-month / longer / weekly windows, running bar, averages and counts over complete bars, a mid-month period split, the sparkline window, memoization; footprint shares = 1000 tenths and amounts = the spending card for every preset × currency, top 4 + rest with the rest's change, no spending, largest remainder; no NaN in the overview for every preset × currency; bar and sparkline geometry; copy; colours and icons. A web walkthrough (production export, the synthetic test world loaded into a throwaway browser profile) checked the bars, tooltip, sparklines and footprint.
+
+Overview suites (Phase 2, `tests/overview.test.ts`, fixtures in `tests/fixtures/synthetic.ts`): decision 3 (a stable change keeps its delta and shows it), change-line copy for every case and a NaN / Infinity fuzz, points, reasons, quality labels, the pill and period line (presets, custom, pay cycle with two salaries, no salary), notes; chart geometry (a gap splits the line and nothing is drawn across it, lone-day dot, no values → nothing, flat and negative series, touch index); the daily series (dense days, gaps null, today live, each recorded day equal to `pointValues` incl. a backdated insert and its D3 flag, memoized, clamped, no history); `overview()` (equals `comparePeriods`, measured end dates, live figures equal the selectors, reserved + free = liquid, assets = liquid + non-liquid, estimated / unavailable previous ends, a recorded previous end, receivables only as a current separate line, no NaN for every preset × currency × history, empty data), `resolvePeriodChoice` previews. A web walkthrough of a production export (synthetic seed) covered the Overview, the period sheet, Compare Mode A with swap and Mode B, with no console errors.
+
+Analytics engine suites (Phase 1b, `tests/analyticsEngine.test.ts`): every preset and its previous period (Saturday weeks across month / year ends, January, 12 months, years), D6 remembering, custom, leap years and 31 March alignment, midnight and DST, tracking-start clamping and before-tracking, in progress; pay cycles (no salary, on time, late, two receipts in a week, the 20-day boundary, salary-receivable collections vs other receivables and future receipts, the manual override and its absorption window, the first cycle, cycle alignment, memoization); the preference op (remember / forget / refuse custom, override dates, backup round trip); the change rules (ordinary, the 60,000 → 84,250 example, zero base, negative bases and sign flips, flat, percentage points, unavailable sides, a NaN / Infinity fuzz); Mode A (transfers / exchanges / gold / allocations excluded, fees included, equal to `periodTotals` and `monthSummary`, the «من صندوق» split and D4 rate, the one-time rule on the split, daily average, no income, read-only, SAR, elapsed vs full alignment, categories, partial and missing history, since-start, memoization and a backdated insert, pay-cycle comparison); Mode B (live valuation equals the selectors in three currencies, INV-A4, the design example recorded on both sides, ledger reconstruction labels, before tracking / future, FX and gold moves under historical vs constant prices, reporting currency, D3 divergence, a missing rate snapshot, 18k pricing); and the period rules re-run under six time zones.
+
+Daily history suites (data v10, `tests/dailySnapshots.test.ts`): the v9 → v10 migration on the oracle fixtures
+(marker only, v9 report diff 0, twice = once, v1 / v7 / v8 chains end at v10, an inline history refused), hydration
+through the real `persist` (`backup_v9` first; an unmarked v10 payload completed after its `10_before_step_0` copy; a
+corrupted / 4 MB / wrong-format history under its key never affects the ledger and is never written; newer refused);
+what a record holds (equal to the selectors; reference to the current rate snapshot; gold source / premium / world
+price), INV-A7 (deep-frozen state unchanged), `currentRateSnapshot` only appends, INV-A2 (reporting / plan currency
+change nothing), determinism; one record per date (no-op, same-day replace keeps the last observation, next day
+appends, past untouched, gaps stay gaps, clock back, ledger fingerprint after a past edit, local midnight); `SAME`
+compaction resolves exactly what was observed and survives save / load; validation refuses every bad shape, never
+throws (fuzz), oversized not parsed, a write past the cap refused; backups (round trip plain + encrypted at v10, none
+for older files, a damaged history left out while the ledger restores, pre-v10 inline refused, v10 newer than v9);
+the Settings copy; and the **storage-size projection** (3 years of daily records for a heavy user plus a 20,000-transaction
+ledger; prints bytes per record and per year, years under the cap, the ledger size and the build time).
 
 Fund-spending suites (step 4): the goal progress basis (a purchase keeps progress, a partial purchase changes nothing, a cover lowers it and raises the requirement, emergency and sinking unchanged, the nudge / analytics / next-step sentence on the same basis) and the UI helpers (picker choices and live lines, edits measured without their own spending, chip and delete names, problem texts, cover picks, goal figures and spent line, the achieve summary, the achieved row, the reserved total keeping leftovers). A web walkthrough on synthetic data covered the tablet case, both cards of «تدفعه منين؟», delete giving the money back, «تم الهدف» from the nudge, keep / release, «أهداف اتحققت» and reopen at 360 px.
 
@@ -1595,6 +1981,20 @@ state with `emptyState()`, `account()`, `fund()` helpers, apply operations with
 ---
 
 ## 15. Known limitations & tech debt
+
+- **Ledger value size (found while sizing the daily history, 2026-11-26).** The whole ledger is ONE AsyncStorage value.
+  A synthetic 20,000-transaction ledger serializes to ≈ 6.4 MB (≈ 330 bytes per transaction with UUID ids). On Android,
+  AsyncStorage's default database limit is 6 MB and a single value above ≈ 2 MB may fail to read back (SQLite
+  CursorWindow); the pre-migration copies (`…_backup_v{N}`, `…_before_restore`) are full copies too. A real ledger
+  passes 2 MB at roughly 6,000 transactions. Not changed in Phase 1a (out of scope); to be measured on the device and
+  planned (e.g. splitting the ledger value, or raising `AsyncStorage_db_size_in_MB`). The daily history is kept apart
+  precisely so it never adds to that value.
+- **Daily history:** starts on the day data v10 first runs (nothing before it exists); only days the app was opened have
+  a record; balances in a record are what the ledger said that day (a later edit of the past makes the ledger and the
+  record differ: the fingerprint lets analytics flag it, D3); recording pauses at 1.5 MB (≈ 7 years for a heavy user)
+  or while the stored history is unusable. Nothing reads it yet.
+- **OTA rollback is not a data rollback (v10):** after this update a phone holds data v10; a v9 build fails closed on it
+  (by design). Fix forward, or restore `@wealth_finance_state_backup_v9` / an exported backup on a v9 build.
 
 - **v8 is built but not released**: unassigned money totals, fund suggestions, the emergency target, next-action amounts, Goals totals and the fund screens still show EGP (or the fund's own currency) whatever the reporting currency is — a display choice deferred, no data impact. There is one gold price, in EGP (per-country gold pricing is a product-phase item). Net worth snapshots are stored in EGP (their field names say so). Records the migration found without their own rates point at an `estimated` rate snapshot frozen at the migration's rates.
 - Gold is priced from the world spot price plus a manual local premium, not from an Egyptian

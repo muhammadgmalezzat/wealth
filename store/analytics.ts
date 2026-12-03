@@ -1,10 +1,8 @@
-import { formatMoney } from '@/components/ui/formatMoney';
 import { isKnownCurrency } from '@/constants/currencyRegistry';
 import { convertCurrency, fromEGP, requireSnapshot, toEGP } from '@/utils/currency';
 import { addIn, roundIn, sumIn } from '@/utils/money';
 import type { RateTable } from '@/utils/rates';
 import { addMonthsToDate, daysBetween, isDateKey, monthOf, shiftDate, shiftMonth, toDateKey, toMonthKey } from '@/utils/dates';
-import { formatMonthLabel, formatPercent } from '@/utils/formatters';
 import { CATEGORY_IDS } from './defaultCategories';
 import {
   currencyList,
@@ -160,6 +158,10 @@ interface Rec {
   categoryId?: string;
   bucket?: ExpenseBucket;
   oneTime: boolean;
+  // Income / expense rows: the account and the native amount in its currency.
+  accountId?: string;
+  currency?: CurrencyCode;
+  native?: number;
 }
 
 function bucketLookup(state: State) {
@@ -181,9 +183,18 @@ function scan(state: State, period: Pick<Period, 'from' | 'to'>, currency: Displ
     if (tx.type === 'asset_purchase') {
       result.push({ ...base, kind: 'gold', oneTime: false });
     } else if (tx.type === 'income') {
-      result.push({ ...base, kind: 'income', categoryId: tx.categoryId, oneTime: false });
+      result.push({ ...base, kind: 'income', categoryId: tx.categoryId, oneTime: false, accountId: tx.accountId, currency: tx.currency, native: tx.amount });
     } else if (includeOneTime || !tx.oneTime) {
-      result.push({ ...base, kind: 'expense', categoryId: tx.categoryId, bucket: bucketFor(tx.categoryId), oneTime: !!tx.oneTime });
+      result.push({
+        ...base,
+        kind: 'expense',
+        categoryId: tx.categoryId,
+        bucket: bucketFor(tx.categoryId),
+        oneTime: !!tx.oneTime,
+        accountId: tx.accountId,
+        currency: tx.currency,
+        native: tx.amount,
+      });
     }
   }
   return result;
@@ -249,6 +260,50 @@ function totalsOf(state: State, query: AnalyticsQuery, period: Pick<Period, 'fro
 export function periodTotals(state: State, query: AnalyticsQuery): PeriodTotals {
   return totalsOf(state, query, query.period);
 }
+
+// --- Spending by day / account / currency (Phase 3) -----------------------------------------------------------------
+//
+// From the same rows as periodTotals (fees included, transfers / exchanges / gold excluded, the one-time toggle), so
+// each breakdown adds up to periodTotals(...).expense exactly.
+
+export function spendingByDay(state: State, query: AnalyticsQuery): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const r of scan(state, query.period, query.currency, query.includeOneTime)) {
+    if (r.kind === 'expense') out.set(r.date, addIn(out.get(r.date) ?? 0, r.amount, query.currency));
+  }
+  return out;
+}
+
+export interface NativeSpend {
+  // An account id, or a currency code.
+  key: string;
+  currency: CurrencyCode;
+  // In its own currency (never converted).
+  native: number;
+  // In the display currency, as recorded.
+  value: number;
+}
+
+function spendingBy(state: State, query: AnalyticsQuery, keyOf: (r: Rec) => string): NativeSpend[] {
+  const groups = new Map<string, { currency: CurrencyCode; native: number[]; value: number }>();
+  for (const r of scan(state, query.period, query.currency, query.includeOneTime)) {
+    if (r.kind !== 'expense') continue;
+    const key = keyOf(r);
+    const g = groups.get(key) ?? { currency: r.currency ?? '', native: [], value: 0 };
+    g.native.push(r.native ?? 0);
+    g.value = addIn(g.value, r.amount, query.currency);
+    groups.set(key, g);
+  }
+  return [...groups.entries()]
+    .map(([key, g]) => ({ key, currency: g.currency, native: sumIn(g.native, g.currency), value: g.value }))
+    .sort((a, b) => b.value - a.value || (a.key < b.key ? -1 : 1));
+}
+
+// Spending per account (fees count on the account they were charged to).
+export const spendingByAccount = (state: State, query: AnalyticsQuery): NativeSpend[] => spendingBy(state, query, (r) => r.accountId ?? '');
+
+// Spending per currency: the native total of that currency, and its value as recorded.
+export const spendingByCurrency = (state: State, query: AnalyticsQuery): NativeSpend[] => spendingBy(state, query, (r) => r.currency ?? '');
 
 // One-time expenses in the period, whatever the toggle says.
 export function oneTimeSpend(state: State, query: AnalyticsQuery): number {
@@ -886,6 +941,10 @@ export interface FundProjection {
   linkedValue: number;
   // Average net allocation per month over the last 3 completed months (fund currency).
   pace: number;
+  // How many completed months that average covers (0: the fund has none yet, so the pace is the running month's) and
+  // whether the fund has any saving movement at all. Additive (Phase 5a): explain an estimate, change none.
+  paceMonths: number;
+  hasSaving: boolean;
   status: 'completed' | 'projected' | 'stalled';
   // When the target is reached at that pace; null when completed or the pace is 0.
   projectedDate: string | null;
@@ -928,6 +987,8 @@ export function fundsProjection(state: State, now: Date): FundProjection[] {
       cashByCurrency: fundCashByCurrency(state, fund.id),
       linkedValue: fundLinkedValue(state, fund.id),
       pace,
+      paceMonths: observed.length,
+      hasSaving: moves.length > 0,
       status,
       projectedDate,
       dueDate,
@@ -938,114 +999,7 @@ export function fundsProjection(state: State, now: Date): FundProjection[] {
 }
 
 // --- 8. Insights -----------------------------------------------------------------------------------------
-
-export type InsightTarget =
-  | { type: 'drill'; filter: DrillFilter }
-  | { type: 'fund'; fundId: string }
-  | { type: 'assets' }
-  | { type: 'trend' };
-
-export interface Insight {
-  id: 'category-increase' | 'savings-rate' | 'one-time' | 'fund-behind' | 'overspent-months' | 'gold-share';
-  tone: 'attention' | 'ok' | 'neutral';
-  text: string;
-  target: InsightTarget;
-}
-
-export const MAX_INSIGHTS = 5;
-// A category's increase has to be this big (a share of the previous amount, and of the period's
-// spending) to be worth a mention.
-const INCREASE_MIN_PCT = 0.2;
-const INCREASE_MIN_SHARE = 0.05;
-const SAVINGS_RATE_GAP = 0.05;
-const ONE_TIME_MIN_SHARE = 0.1;
-const GOLD_SHARE_MIN = 0.3;
-
-export function insights(state: State, query: AnalyticsQuery, now: Date): Insight[] {
-  const result: Insight[] = [];
-  const money = (amount: number) => formatMoney(amount, query.currency);
-  const breakdown = spendingBreakdown(state, query);
-  const totals = periodTotals(state, query);
-
-  // 1. The category that grew the most.
-  const grown = breakdown.categories
-    .filter((c) => c.previous !== null && c.previous > EPSILON && c.changePct !== null && c.changePct >= INCREASE_MIN_PCT)
-    .filter((c) => c.amount - (c.previous ?? 0) >= breakdown.total * INCREASE_MIN_SHARE)
-    .sort((a, b) => b.amount - b.previous! - (a.amount - a.previous!))[0];
-  if (grown) {
-    result.push({
-      id: 'category-increase',
-      tone: 'attention',
-      text: `«${grown.name}» زادت ${formatPercent(grown.changePct!)} عن الفترة اللي فاتت (+${money(grown.amount - grown.previous!)}).`,
-      target: { type: 'drill', filter: { type: 'expense', categoryIds: [grown.categoryId] } },
-    });
-  }
-
-  // 2. Savings rate against your own average since tracking started.
-  const history = monthlyTrend(state, { ...query, period: resolvePeriod(state, 'sinceStart', now) });
-  if (totals.savingsRate !== null && history.averageSavingsRate !== null && history.monthsWithIncome >= 2) {
-    const gap = totals.savingsRate - history.averageSavingsRate;
-    if (Math.abs(gap) >= SAVINGS_RATE_GAP) {
-      const higher = gap > 0;
-      result.push({
-        id: 'savings-rate',
-        tone: higher ? 'ok' : 'attention',
-        text: `معدل تحويشك ${formatPercent(totals.savingsRate)} ${higher ? 'أعلى' : 'أقل'} من متوسطك ${formatPercent(history.averageSavingsRate)}.`,
-        target: { type: 'trend' },
-      });
-    }
-  }
-
-  // 3. One-time spending, whatever the toggle says.
-  const oneTime = oneTimeSpend(state, query);
-  const oneTimeBase = totals.expense + (query.includeOneTime ? 0 : oneTime);
-  if (oneTime > EPSILON && oneTimeBase > EPSILON && oneTime / oneTimeBase >= ONE_TIME_MIN_SHARE) {
-    result.push({
-      id: 'one-time',
-      tone: 'neutral',
-      text: `صرفت ${money(oneTime)} في مصاريف لمرة واحدة (${formatPercent(oneTime / oneTimeBase)} من مصروف الفترة).`,
-      target: { type: 'drill', filter: { type: 'expense', oneTimeOnly: true } },
-    });
-  }
-
-  // 4. A fund that is behind this month.
-  const behind = fundsProjection(state, now).find((f) => f.behind);
-  if (behind) {
-    result.push({
-      id: 'fund-behind',
-      tone: 'attention',
-      text: `صندوق «${behind.name}» متأخر عن المطلوب الشهر ده.`,
-      target: { type: 'fund', fundId: behind.fundId },
-    });
-  }
-
-  // 5. Months that cost more than they brought in.
-  const overspent = monthlyTrend(state, query).months.filter((m) => m.overspent);
-  if (overspent.length > 0) {
-    const names = overspent.map((m) => formatMonthLabel(m.month)).join('، ');
-    result.push({
-      id: 'overspent-months',
-      tone: 'attention',
-      text:
-        overspent.length === 1
-          ? `صرفت أكتر من دخلك في ${names}.`
-          : `صرفت أكتر من دخلك في ${overspent.length} شهور: ${names}.`,
-      target: { type: 'trend' },
-    });
-  }
-
-  // 6. A lot of net worth sitting in gold.
-  const map = moneyMap(state, query.currency);
-  if (map.goldShare !== null && map.goldShare >= GOLD_SHARE_MIN) {
-    result.push({
-      id: 'gold-share',
-      tone: 'neutral',
-      text: `الذهب ${formatPercent(map.goldShare)} من صافي ثروتك.`,
-      target: { type: 'assets' },
-    });
-  }
-  return result.slice(0, MAX_INSIGHTS);
-}
+// The old six rules moved to store/insights.ts (Phase 5b), where they are rules of the deterministic insights engine.
 
 // --- Readiness ---------------------------------------------------------------------------------------------
 

@@ -24,6 +24,7 @@ import * as planning from '@/store/planning';
 import { COUNTRY_REGISTRY, countryCodes, countryName, isKnownCountry } from '@/constants/countries';
 import { applyV8Steps, LATEST_V8_STEP, V8_STEPS } from '@/store/migrateV8';
 import { applyV9Steps, LATEST_V9_STEP, V9_STEPS } from '@/store/migrateV9';
+import { applyV10Steps, LATEST_V10_STEP, V10_STEPS } from '@/store/migrateV10';
 import { completeStoredPayload, migrateStoredPayload, type PersistMigrationSetup } from '@/store/persistMigration';
 import { CURRENCY_REGISTRY, decimalsOf, isKnownCurrency, UnknownCurrencyError } from '@/constants/currencyRegistry';
 import * as legacyCurrency from '@/store/legacy/currency.v7';
@@ -192,6 +193,7 @@ function emptyState(): FinanceState {
       enabledCurrencies: ['EGP', 'SAR', 'USD'],
       v8Step: LATEST_V8_STEP,
       v9Step: LATEST_V9_STEP,
+      v10Step: LATEST_V10_STEP,
       reportingCurrency: 'EGP',
       planCurrency: 'SAR',
       goldPrice24kEGP: 6000,
@@ -212,7 +214,7 @@ function emptyStateV7() {
     reservationMovements: _reservations,
     unresolvedMovements: _unresolved,
     receivables: _receivables,
-    settings: { rates: _rates, enabledCurrencies: _enabled, v8Step: _step, v9Step: _v9, ...settings },
+    settings: { rates: _rates, enabledCurrencies: _enabled, v8Step: _step, v9Step: _v9, v10Step: _v10, ...settings },
     ...rest
   } = emptyState();
   return { ...rest, fundMovements: [], settings: { ...settings, exchangeRates: RATES_V7 } };
@@ -3144,7 +3146,7 @@ describe('migration v6 → v7', () => {
   });
 
   it('runs as part of the chain', () => {
-    assert.equal(CURRENT_VERSION, 9);
+    assert.equal(CURRENT_VERSION, 10);
     const { state } = migratePersistedState(v6(), 6, MIGRATION_CTX);
     assert.equal(state.netWorthSnapshots.length, 2);
     // Tracking that starts this month has nothing to backfill.
@@ -4220,7 +4222,6 @@ describe('native amounts never drift with the rates', () => {
 // --- Analytics ------------------------------------------------------------------------
 
 describe('analytics', () => {
-  const OCT_26 = new Date(2026, 9, 26, 12);
   const tx = (
     id: string,
     type: 'income' | 'expense',
@@ -4884,87 +4885,6 @@ describe('analytics', () => {
     });
   });
 
-  describe('insights', () => {
-    const ids = (list: analytics.Insight[]) => list.map((i) => i.id);
-
-    it('biggest category increase and a savings rate below your average', () => {
-      const s = ledger();
-      const list = analytics.insights(s, query(s, 'month'), NOW);
-      assert.deepEqual(ids(list), ['category-increase', 'savings-rate']);
-      const increase = list[0];
-      assert.ok(increase.text.includes('أكل وبقالة'));
-      assert.equal(increase.tone, 'attention');
-      assert.deepEqual(increase.target, { type: 'drill', filter: { type: 'expense', categoryIds: [CATEGORY_IDS.groceries] } });
-      assert.ok(list[1].text.includes('أقل من متوسطك'));
-      assert.deepEqual(list[1].target, { type: 'trend' });
-    });
-
-    it('a savings rate above your average is good news', () => {
-      const s = ledger();
-      const better = withTx(s, tx('bonus', 'income', CATEGORY_IDS.otherIncome, 6000, '2026-10-14'));
-      const list = analytics.insights(better, query(better, 'month'), NOW);
-      const rate = list.find((i) => i.id === 'savings-rate')!;
-      assert.equal(rate.tone, 'ok');
-      assert.ok(rate.text.includes('أعلى من متوسطك'));
-    });
-
-    it('one-time spending in the period, even when the toggle leaves it out of the totals', () => {
-      const s = ledger();
-      const q = { period: { kind: 'custom' as const, from: '2026-09-01', to: '2026-09-30' }, currency: 'EGP' as const, includeOneTime: false };
-      const list = analytics.insights(s, q, NOW);
-      const oneTime = list.find((i) => i.id === 'one-time')!;
-      assert.ok(oneTime);
-      assert.deepEqual(oneTime.target, { type: 'drill', filter: { type: 'expense', oneTimeOnly: true } });
-      // 4,000 of 9,500 in all.
-      assert.ok(oneTime.text.includes('4,000'));
-      assert.equal(analytics.insights(s, query(s, 'month'), NOW).some((i) => i.id === 'one-time'), false);
-    });
-
-    it('months where spending beat income', () => {
-      const s = withTx(ledger(), tx('big', 'expense', 'cat-lifestyle-gadgets', 9000, '2026-08-20'));
-      const over = analytics.insights(s, query(s, '3m'), NOW).find((i) => i.id === 'overspent-months')!;
-      assert.ok(over);
-      assert.ok(over.text.includes('أغسطس'));
-      assert.deepEqual(over.target, { type: 'trend' });
-      assert.equal(analytics.insights(ledger(), query(ledger(), '3m'), NOW).some((i) => i.id === 'overspent-months'), false);
-    });
-
-    it('a fund that is behind schedule, and gold as a large share of net worth', () => {
-      const s: FinanceState = {
-        ...ledger(),
-        funds: [...ledger().funds, fund({ id: 'late', name: 'جواز', targetAmount: 60000, deadline: '2027-03-31', priority: 2 })],
-        holdings: [{ id: 'g1', type: 'gold', name: 'g', weightGrams: 100, karat: 24, purchaseCost: { amount: 500000, currency: 'EGP' }, purchaseRateSnapshotId: S125.id, country: 'EG', updatedAt: T0 }],
-      };
-      const list = analytics.insights(s, query(s, 'month'), OCT_26);
-      const behind = list.find((i) => i.id === 'fund-behind')!;
-      assert.ok(behind.text.includes('جواز'));
-      assert.deepEqual(behind.target, { type: 'fund', fundId: 'late' });
-      const share = list.find((i) => i.id === 'gold-share')!;
-      assert.ok(share);
-      assert.deepEqual(share.target, { type: 'assets' });
-      // Mid-month the fund is only "pending".
-      assert.equal(analytics.insights(s, query(s, 'month'), NOW).some((i) => i.id === 'fund-behind'), false);
-    });
-
-    it('shows at most 5, most important first', () => {
-      const base = ledger();
-      const s: FinanceState = {
-        ...base,
-        funds: [...base.funds, fund({ id: 'late', name: 'جواز', targetAmount: 60000, deadline: '2027-03-31', priority: 2 })],
-        holdings: [{ id: 'g1', type: 'gold', name: 'g', weightGrams: 100, karat: 24, purchaseCost: { amount: 500000, currency: 'EGP' }, purchaseRateSnapshotId: S125.id, country: 'EG', updatedAt: T0 }],
-        // A big one-time purchase in October: spending beats income and it dominates.
-        transactions: [...base.transactions, tx('huge', 'expense', 'cat-essentials-home-setup', 5000, '2026-10-14', { oneTime: true })],
-      };
-      const list = analytics.insights(s, query(s, 'month'), OCT_26);
-      assert.equal(list.length, analytics.MAX_INSIGHTS);
-      assert.deepEqual(ids(list), ['category-increase', 'savings-rate', 'one-time', 'fund-behind', 'overspent-months']);
-    });
-
-    it('has nothing to say about a quiet period', () => {
-      const s = withTx({ ...emptyState(), settings: { ...emptyState().settings, trackingStartDate: '2026-08-01' } }, tx('i', 'income', 'cat-income-salary', 1000, '2026-10-01'));
-      assert.deepEqual(analytics.insights(s, query(s, 'month'), NOW), []);
-    });
-  });
 
   describe('drill-down', () => {
     it('lists the transactions behind a filter, newest first, with their total', () => {
@@ -5208,7 +5128,7 @@ describe('dark theme contrast', () => {
 
   it('chart colours stand out from the card (3:1) and from each other in the legend', () => {
     const card = over(c.glassStrong, c.surface);
-    const chart = [c.primary700, c.chartSky, c.chartViolet, c.chartRose, c.gold, c.textMuted, c.warning, c.primary900];
+    const chart = [c.primary700, c.chartSky, c.chartViolet, c.chartRose, c.chartLime, c.gold, c.textMuted, c.warning, c.primary900];
     for (const colour of chart) assert.ok(contrast(colour, card) >= 3, `${colour} on card: ${contrast(colour, card).toFixed(2)}`);
     assert.equal(new Set(chart).size, chart.length);
     // Axis labels and gridlines on the card.
@@ -6022,8 +5942,8 @@ describe('v7 → v8 sub-steps: any intermediate v8 shape is completed, twice is 
         assert.deepEqual(applyV8Steps(partial, ctx), full, `k=${k}, marker kept`);
         // …and without it (payloads an earlier build stored at version 8).
         assert.deepEqual(applyV8Steps(drop(partial), ctx), full, `k=${k}, marker dropped`);
-        // The same through the entry point the store and backups use (which then adds the v9 steps).
-        assert.deepEqual(migratePersistedState(partial, 8, ctx).state, applyV9Steps(full, ctx), `k=${k}, migratePersistedState`);
+        // The same through the entry point the store and backups use (which then adds the v9 and v10 steps).
+        assert.deepEqual(migratePersistedState(partial, 8, ctx).state, applyV10Steps(applyV9Steps(full, ctx), ctx), `k=${k}, migratePersistedState`);
       }
     });
 
@@ -6031,7 +5951,7 @@ describe('v7 → v8 sub-steps: any intermediate v8 shape is completed, twice is 
       const once = applyV8Steps(make(), ctx);
       assert.deepEqual(applyV8Steps(once, ctx), once);
       assert.deepEqual(applyV8Steps(applyV8Steps(once, ctx), ctx), once);
-      assert.deepEqual(migratePersistedState(make(), 7, ctx).state, applyV9Steps(once, ctx));
+      assert.deepEqual(migratePersistedState(make(), 7, ctx).state, applyV10Steps(applyV9Steps(once, ctx), ctx));
       assert.equal(applyV8Steps(once, ctx), once, 'a current state comes back as the very same object');
     });
 
@@ -7428,7 +7348,7 @@ describe('receivables (v9): the v8 → v9 migration', () => {
   const asV8 = (s: FinanceState) => {
     const {
       receivables: _r,
-      settings: { v9Step: _s, ...settings },
+      settings: { v9Step: _s, v10Step: _s10, ...settings },
       ...rest
     } = s;
     return { ...rest, settings };
@@ -7548,25 +7468,26 @@ describe('receivables (v9): the v8 → v9 migration', () => {
       assert.equal(h.store.getState().settings.v9Step, LATEST_V9_STEP);
     });
 
-    it('a v9 payload from an earlier v9 build is completed, after its untouched copy is kept', async () => {
+    it('a v9 payload from an earlier v9 build is completed (now through the v10 migration), after its untouched copy is kept', async () => {
       const v9 = migratePersistedState(richV7(), 7, ctx).state;
-      const { v9Step: _s, ...settings } = v9.settings;
+      const { v9Step: _s, v10Step: _s10, ...settings } = v9.settings;
       const stale = { ...v9, settings };
       const h = hydrate(stale, 9);
       await h.store.persist.rehydrate();
       assert.equal(h.failures.length, 0);
-      assert.deepEqual(JSON.parse(h.data.get(`${PREFIX}9_before_step_0`)!).state, JSON.parse(JSON.stringify(stale)));
+      assert.equal(h.writes[0], `${PREFIX}9`);
+      assert.deepEqual(JSON.parse(h.data.get(`${PREFIX}9`)!).state, JSON.parse(JSON.stringify(stale)));
       assert.equal(h.store.getState().settings.v9Step, LATEST_V9_STEP);
       // A complete payload is the same object: nothing is copied.
       assert.equal(completeStoredPayload(v9, { backupKeyPrefix: PREFIX, setItem: () => assert.fail('no copy'), now: () => ctx.now, newId: ctx.newId }), v9);
     });
 
-    it('a v9 payload whose completion finds a broken link fails closed: the stored payload is not touched', async () => {
+    it('a v9 payload whose migration finds a broken link fails closed: the stored payload is not touched', async () => {
       const h = hydrate({ ...unmarked(receivableWorld()), receivables: [] }, 9);
       await h.store.persist.rehydrate();
       assert.equal(h.failures[0]?.kind, 'migration_failed');
-      // Only the untouched copy (written before the completion runs); never the main key.
-      assert.deepEqual(h.writes, [`${PREFIX}9_before_step_0`]);
+      // Only the untouched copy (written before the migration runs); never the main key.
+      assert.deepEqual(h.writes, [`${PREFIX}9`]);
       assert.equal(h.data.get(KEY), h.raw);
     });
 
@@ -7586,7 +7507,7 @@ describe('receivables (v9): backups and data replacement', () => {
     const state = receivableWorld();
     for (const password of [undefined, 'pw-123']) {
       const file = await createBackup(state, { password, now: NOW_EXPORT, crypto: { ...nodeCrypto, iterations: 1000 } });
-      assert.equal(file.schemaVersion, 9);
+      assert.equal(file.schemaVersion, CURRENT_VERSION);
       const opened = await openBackup(parseBackup(serializeBackup(file)), { password, now: NOW, newId: () => 'unused' });
       assert.deepEqual(opened.state, state);
     }
