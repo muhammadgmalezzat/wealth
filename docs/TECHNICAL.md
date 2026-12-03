@@ -693,10 +693,13 @@ Exchange rates and gold prices come from free, key-less APIs called straight fro
     (positive only, largest first, shares by largest remainder = 1000 tenths of `grossAssets`); `overdrawn` (accounts
     below zero, subtracted apart, never a slice); `totalAssets` = the Assets hero; `liabilities` **null when none are
     recorded** (shown «مش متسجّلة», never 0); `netWorth` = the Overview's net worth today.
-  - `liquidity`: liquid (accounts, signed) vs non-liquid (holdings) with a share when both ≥ 0; reserved and free money
-    are the Overview's own figures (`pointValues(today)`), so the tabs agree; free money below zero is said.
+  - `liquidity`: liquid (accounts, signed) vs non-liquid (holdings) with a share of everything owned when both ≥ 0 and
+    no account is below zero; reserved and free money are the Overview's own figures (`pointValues(today)`), where
+    **free = liquid − reserved** (decision 7, defined once in `valuePosition`), so both tabs show the identical free
+    money and the three always reconcile exactly. Free money below zero is said.
   - `exposure`: per currency the net native amount (accounts + currency holdings − liabilities, with its parts) and its
-    value; **gold is its own row** (priced in EGP, but it moves with the gold price); shares of net worth only when net
+    value; **gold is its own row** in grams with its value in the reporting currency next to them (priced in EGP, but
+    it moves with the gold price); shares of net worth only when net
     worth > 0 and no row is negative (otherwise none, with the reason); the rate of one unit in the reporting currency
     and `settings.rates.updatedAt` for freshness. The rows add up to net worth exactly.
   - `accounts`: accounts above zero ranked by value with their share of everything owned (largest remainder over every
@@ -714,6 +717,10 @@ Exchange rates and gold prices come from free, key-less APIs called straight fro
     the three asset layers, or null on a gap or a day with a negative layer (never clamped). D3 days keep
     `ledgerDiverged` («اتعدّل بعد التسجيل»).
   - `runway` and `byLocation`: the old `runway` / `moneyMap().byLocation`, unchanged.
+- **Share bases (decision 2):** every share says what it is a share of. A block of shares carries a caption above its
+  rows (`shareBaseCaption`: «النسب من كل اللي تملكه» for the composition, the liquid split and the accounts; «النسب من
+  صافي الثروة» for the currencies); a share standing alone carries its base inline (`shareWithBase`: the donut centre,
+  the concentration line); gold's share is labelled «من صافي الثروة».
 - **Moved from «الإنفاق»:** «فلوسك تكفي لحد إمتى» (`RunwaySection`, unchanged) and the money map's by-country part
   (`LocationSection`). The money map's liquid-by-currency rows became «العملات» (same native amounts and values) and its
   gold-by-karat rows became «الذهب» (same grams and values). **One intended difference:** a holding without a recorded
@@ -876,7 +883,12 @@ Used by the Overview tab and the Compare screen (Phase 2). The «الإنفاق�
   missing rate snapshot → its historical value is `rates_missing`), `ledger` (no snapshot: balances, holdings by
   purchase date and liabilities from the ledger; **reserved / free money unavailable**) or `none` (`before_tracking`,
   `future`). `valuePosition(position, prices, to)` values a native position exactly like the live selectors (tested
-  equal to `netWorth`, `liquidTotal`, `holdingsTotal`, `liabilitiesTotal`, `totalAssets` and the runway's free money).
+  equal to `netWorth`, `liquidTotal`, `holdingsTotal`, `liabilitiesTotal`, `totalAssets`). **Free money = liquid −
+  reserved in the reporting currency** (decision 7, Phase 4 review), so liquid, reserved and free money reconcile
+  exactly on every analytics screen (Overview cards and sparklines, Compare, «الثروة»). It used to value each
+  currency's free amount separately, which with several currencies could differ by a rounding cent (two SAR accounts
+  of 0.01: 0.13 + 0.13 = ج.م 0.26, but 0.02 SAR at once = ج.م 0.25). The selectors outside Analytics
+  (`unassignedByCurrency`, `runway`, Home) still work per currency and are unchanged.
   `compareDates(..., { method })`: `historical` (each date at its own recorded prices; a ledger date at today's prices,
   labelled `estimated`) or `constant` (both at the later date's recorded prices; ledger balances `reconstructed`,
   holding-based figures never better than `estimated`; no recorded prices for the later date → unavailable).
@@ -1801,7 +1813,7 @@ File (`wealth-backup-YYYY-MM-DD.json`):
 
 ## 14. Testing
 
-`npm run test:logic` → `tsx --test tests/logic.test.ts tests/dailySnapshots.test.ts tests/analyticsEngine.test.ts tests/overview.test.ts tests/charts.test.ts tests/spending.test.ts tests/wealth.test.ts` (736 tests on 2026-12-03, ~20 s; the encrypted round
+`npm run test:logic` → `tsx --test tests/logic.test.ts tests/dailySnapshots.test.ts tests/analyticsEngine.test.ts tests/overview.test.ts tests/charts.test.ts tests/spending.test.ts tests/wealth.test.ts` (746 tests on 2026-12-03, ~20 s; the encrypted round
 trip uses the real 200k-iteration KDF). Suites: migrations (v0–v7), net worth, funds, unassigned,
 month summary, transfers, validation, one fund per holding, set current balance, editFund,
 parseAmount, transaction lists, editing transactions, day labels, allocation/cover/sinking,
@@ -1830,7 +1842,7 @@ series by location and estimated points, money map, runway, fund projections, ev
 limit of 5, drill params), snapshot breakdowns, and the Analytics UI helpers (compact numbers, axis, phrases,
 stacked fallback, Sankey layout), and dark theme contrast (text, emerald, gold, warning, danger and chart colours on every ground; dark-on-emerald for primary buttons).
 
-Wealth suites (Phase 4, `tests/wealth.test.ts`, 39 tests): in EGP, SAR and USD the composition's net worth = the Overview's net worth = `netWorth`, total assets = the Assets hero, the exposure rows add up to net worth; gold value = Σ `holdingValue` (the Assets screen) = the money map's, per-karat grams and values equal the old rows; liquid / reserved / free equal the Overview, reserved + free = liquid; shares = 1000 tenths (classes, exposure, liquid split, accounts + holdings) and none (never NaN) when net worth ≤ 0 or a currency is negative; liabilities null when untracked, a real 0 when paid off; receivables apart and changing nothing; reservations never add to assets (INV-A4); an overdraft subtracted apart; class and ranking order; concentration only from the threshold with two items, neutral text; native amounts unchanged by the reporting currency (INV-A2); gold cost only where recorded (partial and none), share of net worth; history gaps null, today live = the composition, no record → only today, a negative layer not stacked; runway and by-country equal the old selectors; read-only on a deep-frozen state (INV-A1); stacked geometry (gaps, lone bar, zero floor, no NaN); copy. Not yet walked through in a browser or on a device (see the Phase 4 notes in CHANGELOG).
+Wealth suites (Phase 4, `tests/wealth.test.ts`, 45 tests; the cross-tab check is in `tests/overview.test.ts`: the Overview and «الثروة» show identical free money = liquid − reserved for a SAR case with a rounding trap, in three currencies, and a recorded day follows the same rule): decision 7 (free = liquid − reserved, exact, incl. a two-account SAR case where the per-currency figure would show a one-cent gap, and reservations in several currencies × three reporting currencies), decision 2 captions, decision 3 gold value; in EGP, SAR and USD the composition's net worth = the Overview's net worth = `netWorth`, total assets = the Assets hero, the exposure rows add up to net worth; gold value = Σ `holdingValue` (the Assets screen) = the money map's, per-karat grams and values equal the old rows; liquid / reserved / free equal the Overview, reserved + free = liquid; shares = 1000 tenths (classes, exposure, liquid split, accounts + holdings) and none (never NaN) when net worth ≤ 0 or a currency is negative; liabilities null when untracked, a real 0 when paid off; receivables apart and changing nothing; reservations never add to assets (INV-A4); an overdraft subtracted apart; class and ranking order; concentration only from the threshold with two items, neutral text; native amounts unchanged by the reporting currency (INV-A2); gold cost only where recorded (partial and none), share of net worth; history gaps null, today live = the composition, no record → only today, a negative layer not stacked; runway and by-country equal the old selectors; read-only on a deep-frozen state (INV-A1); stacked geometry (gaps, lone bar, zero floor, no NaN); copy. Not yet walked through in a browser or on a device (see the Phase 4 notes in CHANGELOG).
 
 Spending suites (Phase 3, `tests/spending.test.ts`): the kept sections get exactly the old period; for every preset × three currencies × the one-time toggle the total, every category, one-time and income equal the old functions; every breakdown (days, accounts, currencies, sources, categories) adds up to the card; the documented future-dated difference; shares = 1000 tenths, the donut is the footprint, the same % on both tabs; largest remainder; the daily / weekly trend and its average; A vs B incl. a chosen A; the one-time toggle; the monthly view equals the old net worth points with gaps; donut and bar geometry; copy. A web walkthrough (production export, the synthetic test world) checked the tab and the monthly view.
 

@@ -228,7 +228,7 @@ currently feasible.
 |---|---|---|---|
 | Liquid L | Σ account balances (archived included), valued at the price set of D | AI | C native; value E (constant rates) before v10; R from v10 |
 | Reserved R | Σ account-backed reservations + unresolved legacy (per currency, native) | AI | U before v10; R from v10 |
-| Free money U ("متاح") | per currency: L_c − reserved_c − unresolved_c (signed; negative shown, never hidden) | AI (`unassignedByCurrency`) | U before v10; R from v10 |
+| Free money U ("متاح") | per currency: L_c − reserved_c − unresolved_c (signed; negative shown, never hidden). In Analytics (reporting currency): L − R, so the three reconcile exactly (Phase 4 review) | AI (`unassignedByCurrency`) | U before v10; R from v10 |
 | Gold value G | Σ grams × price/gram(karat) of D (18k = 24k × 0.75) | AI | U before v10 (except the monthly aggregate); R from v10 |
 | Currency holdings H_c | quantity valued at D's rates | AI | C/R |
 | Liabilities Lb | Σ (principal − payments dated ≤ D), only if any are recorded; otherwise «مش متسجّلة» | AI (no UI) | C/R |
@@ -651,11 +651,12 @@ Tests: `tests/wealth.test.ts`. No schema change, no data version bump. Choices m
 |---|---|
 | Period | current figures are **today's** whatever the period (stated on screen); the period drives only gold value over time and composition over time |
 | Asset classes | account type (`bank` · `cash` · `wallet`), `gold`, `currencyHoldings`; only accounts above zero are in a class; accounts below zero are subtracted apart («حسابات بالسالب»), so every donut slice is a real positive amount |
-| Share base | composition and account shares are of **everything owned** (grossAssets); currency shares are of **net worth**; both by largest remainder = 1000 tenths |
-| Gold in currency exposure | its own row (in grams), not inside EGP: it is priced in EGP but its value follows the gold price |
+| Share base | composition, liquid-split and account shares are of **everything owned** (grossAssets); currency shares and gold's share are of **net worth**; both by largest remainder = 1000 tenths. Approved with: every share shows its base (a caption over each block, inline for a lone share) |
+| Gold in currency exposure | its own row (grams, with the value in the reporting currency next to them), not inside EGP: it is priced in EGP but its value follows the gold price (approved) |
 | Currency shares | only when net worth > 0 and no currency is negative (a liability larger than the holdings in it); otherwise no shares, with the reason |
-| Reserved / free | the Overview's own figures (`pointValues(today)`), so the two tabs agree; in multi-currency data reserved + free can differ from liquid by rounding (each side is rounded per item) |
+| Reserved / free | **free = liquid − reserved** in the reporting currency, defined once in `valuePosition` (approved follow-up), so the Overview, Compare and «الثروة» show the identical free money and the three reconcile exactly (tested in three currencies with a rounding trap) |
 | «Cost recorded» | `purchaseCost.amount > 0` (the add-asset form stores an empty cost as 0); average cost per gram per karat and overall; difference labelled «مش محقق» |
+| Liquid split share | only without accounts below zero (otherwise liquid + non-liquid isn't "everything owned"); none shown then |
 | Concentration | neutral line when the largest class or account ≥ 50 % (`CONCENTRATION_NOTE_TENTHS`) and there are at least two items; internal trigger only, never shown as a rule |
 | Over-time charts | from 2 recorded days; a day with a negative layer is not stacked (no clamping); D3 days counted and labelled; liabilities outside the stack |
 | Moved sections | `RunwaySection` unchanged; the money map's by-country part as `LocationSection`; its liquid-by-currency and gold-by-karat parts replaced by «العملات» / «الذهب» (same natives, values, grams); **one number change**: an uncosted holding no longer shows cost 0 and gain = value |

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { stackedLayout } from '@/components/analytics/seriesLayout';
+import { formatMoney } from '@/components/ui/formatMoney';
 import * as ui from '@/components/analytics/wealthUi';
 import * as analytics from '@/store/analytics';
 import { emptyDailyStore } from '@/store/dailySnapshots';
@@ -93,6 +94,30 @@ describe('reconciliation: composition = the Overview net worth, gold = the Asset
     assert.equal(Math.round((w.liquidity.reserved! + w.liquidity.free!) * 100) / 100, w.liquidity.liquid);
     assert.equal(w.liquidity.nonLiquid, sel.holdingsTotal(s, 'EGP'));
   });
+});
+
+describe('decision 7: reserved + free = liquid on screen, exactly', () => {
+  it('a rounding gap the per-currency free money would show is closed by deriving free = liquid − reserved', () => {
+    // Two SAR accounts of 0.01: each is ج.م 0.13 (liquid 0.26), but 0.02 SAR valued together would be ج.م 0.25.
+    const s = { ...flowWorld(), accounts: [account('a1', 'SAR', 0.01), account('a2', 'SAR', 0.01)], transactions: [], reservationMovements: [], holdings: [] };
+    const o = overview(s, { period: periodOf(s), alignment: 'elapsed', currency: 'EGP', now: NOW, dailyStore: null }).current.metrics;
+    const w = view(s, 'EGP');
+    assert.equal(w.liquidity.liquid, 0.26);
+    assert.equal(w.liquidity.free, 0.26);
+    assert.equal(w.liquidity.free, o.freeMoney.value);
+    assert.equal(w.liquidity.reserved, o.reserved.value);
+    assert.equal(Math.round((w.liquidity.reserved! + w.liquidity.free!) * 100) / 100, w.liquidity.liquid);
+  });
+
+  for (const currency of CURRENCIES) {
+    it(`reserved + free = liquid with reservations in several currencies (${currency})`, () => {
+      const s = wealthWorld();
+      const multi = { ...s, reservationMovements: [...s.reservationMovements, movement('m-sar', 'reserve', 333.33, '2026-11-25', { accountId: 'a-sar' })] };
+      const w = view(multi, currency);
+      const cents = (x: number) => Math.round(x * 100);
+      assert.equal(cents(w.liquidity.reserved!) + cents(w.liquidity.free!), cents(w.liquidity.liquid));
+    });
+  }
 });
 
 describe('shares add up to 100%', () => {
@@ -183,6 +208,8 @@ describe('composition', () => {
     assert.equal(w.accounts.overdrawn.map((r) => r.id).join(), 'a-od');
     assert.ok(!w.accounts.rows.some((r) => r.id === 'a-od'));
     assert.equal(ui.compositionLines(w.composition)[1].sign, '−');
+    // With an overdraft, liquid + non-liquid is not "everything owned", so the liquid split shows no share.
+    assert.equal(w.liquidity.liquidTenths, null);
   });
 
   it('classes come from the account type (bank / cash / wallet) and the holding type', () => {
@@ -216,8 +243,8 @@ describe('concentration note (neutral, informational)', () => {
 
   it('the text states the share, without advice', () => {
     const t = strip(ui.concentrationText({ kind: 'account', id: 'a-big', tenths: 900 }, () => 'الأهلي'));
-    assert.equal(t, 'حساب «الأهلي» لوحده فيه 90% من اللي تملكه.');
-    assert.equal(strip(ui.concentrationText({ kind: 'class', id: 'gold', tenths: 640 }, () => '')), '64% من اللي تملكه ذهب.');
+    assert.equal(t, 'حساب «الأهلي» لوحده فيه 90% من كل اللي تملكه.');
+    assert.equal(strip(ui.concentrationText({ kind: 'class', id: 'gold', tenths: 640 }, () => '')), '64% من كل اللي تملكه ذهب.');
     for (const word of ['لازم', 'المفروض', 'ننصح', 'خطر', 'حد أقصى']) assert.ok(!t.includes(word));
   });
 });
@@ -402,6 +429,22 @@ describe('stackedLayout', () => {
 // --- Copy ------------------------------------------------------------------------------------------------------------------
 
 describe('wealth copy', () => {
+  it('decision 2: every share names its base', () => {
+    assert.equal(ui.shareBaseCaption('owned'), 'النسب من كل اللي تملكه');
+    assert.equal(ui.shareBaseCaption('netWorth'), 'النسب من صافي الثروة');
+    assert.equal(strip(ui.shareWithBase(640, 'owned')), '64% من كل اللي تملكه');
+    assert.equal(strip(ui.shareWithBase(125, 'netWorth')), '12.5% من صافي الثروة');
+  });
+
+  it('decision 3: the gold exposure row has its value in the reporting currency next to the grams', () => {
+    const w = view(wealthWorld(), 'SAR');
+    const g = w.exposure.rows.find((r) => r.key === 'gold')!;
+    assert.equal(strip(ui.gramsText(g.grams!)), '10.5 جم');
+    assert.equal(g.value, w.gold!.value);
+    assert.equal(ui.goldExposureValue(g.value, 'SAR'), formatMoney(w.gold!.value, 'SAR'));
+    assert.equal(strip(ui.goldExposureValue(4_440, 'SAR')), 'ر.س 4,440');
+  });
+
   it('grams and freshness', () => {
     assert.equal(strip(ui.gramsText(10.5)), '10.5 جم');
     assert.equal(strip(ui.gramsText(0.1 + 0.2)), '0.3 جم');

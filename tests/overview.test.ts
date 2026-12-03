@@ -10,10 +10,11 @@ import * as analytics from '@/store/analytics';
 import { compareValues, comparePeriods, type MetricValue } from '@/store/comparison';
 import { netWorthDailySeries, pointValues } from '@/store/history';
 import { overview } from '@/store/overview';
+import { wealthView } from '@/store/wealth';
 import { resolveAnalyticsPeriod, resolvePeriodChoice } from '@/store/periods';
 import * as sel from '@/store/selectors';
 import type { Receivable } from '@/store/types';
-import { account, baseState, expense, findNonFinite, flowWorld, income, recordOn, T0 } from './fixtures/synthetic';
+import { account, baseState, expense, findNonFinite, flowWorld, income, movement, recordOn, T0 } from './fixtures/synthetic';
 
 const NOW = new Date(2026, 10, 26, 12, 0);
 const v = (value: number | null): MetricValue => (value === null ? { value: null, quality: 'unavailable', reason: 'no_previous' } : { value, quality: 'recorded' });
@@ -260,5 +261,43 @@ describe('overview: composed from the engine, nothing invented', () => {
     const saved = { ...w, settings: { ...w.settings, payCycleStartOverride: '2026-11-25' } };
     assert.equal(resolvePeriodChoice(saved, { preset: 'payCycle', payCycleStart: null }, NOW).from, '2026-11-01');
     assert.equal(w.settings.payCycleStartOverride, undefined);
+  });
+});
+
+describe('decision 7: free money = liquid − reserved, the same on «نظرة عامة» and «الثروة»', () => {
+  // Two SAR accounts of 0.01 (in EGP each is 0.13, so liquid = 0.26, while 0.02 SAR valued at once would be 0.25), one of
+  // them with a reservation, so per-currency rounding would make the free money differ from liquid − reserved.
+  const world = () => ({
+    ...flowWorld(),
+    accounts: [account('a1', 'SAR', 0.01), account('a2', 'SAR', 0.01), account('a3', 'SAR', 1.01)],
+    transactions: [],
+    holdings: [],
+    reservationMovements: [movement('m-1', 'reserve', 0.01, '2026-11-20', { accountId: 'a3' })],
+  });
+  for (const currency of ['EGP', 'SAR', 'USD']) {
+    it(`both tabs show the identical free money, and liquid = reserved + free exactly (${currency})`, () => {
+      const s = world();
+      const period = resolvePeriodChoice(s, { preset: 'month' }, NOW);
+      const o = overview(s, { period, alignment: 'elapsed', currency, now: NOW, dailyStore: null }).current.metrics;
+      const w = wealthView(s, { period, currency, now: NOW, dailyStore: null }).liquidity;
+      assert.equal(o.freeMoney.value, w.free);
+      assert.equal(o.reserved.value, w.reserved);
+      assert.equal(o.liquid.value, w.liquid);
+      const cents = (x: number | null) => Math.round(x! * 100);
+      assert.equal(cents(o.reserved.value) + cents(o.freeMoney.value), cents(o.liquid.value));
+      // liquid 0.13 + 0.13 + 12.63 = 12.89, reserved 0.13 → free 12.76 (per currency it would be 1.02 SAR = 12.75).
+      if (currency === 'EGP') {
+        assert.equal(o.liquid.value, 12.89);
+        assert.equal(o.reserved.value, 0.13);
+        assert.equal(o.freeMoney.value, 12.76);
+      }
+    });
+  }
+
+  it('a recorded day and the Overview sparkline use the same rule', () => {
+    const s = world();
+    const store = recordOn(s, '2026-11-24');
+    const day = netWorthDailySeries(s, store, { from: '2026-11-24', to: '2026-11-24' }, 'EGP', NOW)[0].metrics!;
+    assert.equal(Math.round(day.reserved! * 100) + Math.round(day.freeMoney! * 100), Math.round(day.liquid! * 100));
   });
 });

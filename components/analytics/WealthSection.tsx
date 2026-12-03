@@ -32,6 +32,7 @@ import {
   freeMoneyNote,
   freshnessLine,
   goldPricesLine,
+  goldExposureValue,
   goldShareText,
   gramsText,
   historyNote,
@@ -45,6 +46,9 @@ import {
   rateText,
   REALIZED_NOTE,
   receivablesLine,
+  shareBaseCaption,
+  shareWithBase,
+  type ShareBase,
 } from './wealthUi';
 
 interface WealthSectionProps {
@@ -148,11 +152,12 @@ function Composition({ view, currency, accountName, onOpenAssets }: WealthSectio
             </AppText>
             {shown && (
               <AppText variant="caption" color="textSecondary" align="center">
-                {shareText(shown.tenths)}
+                {shareWithBase(shown.tenths, 'owned')}
               </AppText>
             )}
           </View>
         </View>
+        <BaseCaption base="owned" />
         {c.classes.map((k) => (
           <View key={k.id} style={styles.row}>
             <View style={[styles.swatch, { backgroundColor: colors[CLASS_COLORS[k.id]] }]} />
@@ -181,7 +186,7 @@ function Composition({ view, currency, accountName, onOpenAssets }: WealthSectio
           </View>
         ))}
         <AppText variant="micro" color="textMuted">
-          النسب من كل اللي تملكه. الحسابات اللي بالسالب والالتزامات بتتطرح تحت، مش جوه الدايرة.
+          الحسابات اللي بالسالب والالتزامات بتتطرح تحت، مش جوه الدايرة.
         </AppText>
       </Card>
       {view.openReceivables !== null && (
@@ -223,6 +228,7 @@ function LiquiditySplit({ view, currency }: { view: WealthView; currency: string
   const splitShown = reserved !== null && free !== null && reserved >= 0 && free >= 0 && reserved + free > 0.005;
   return (
     <Card style={styles.card}>
+      {liquidTenths !== null && <BaseCaption base="owned" />}
       {liquidTenths !== null && <SplitBar parts={[{ value: liquid, color: LIQUID_COLOR }, { value: nonLiquid, color: NON_LIQUID_COLOR }]} />}
       <Line2 color={LIQUID_COLOR} label="سيولة (في الحسابات)" share={liquidTenths} amount={liquid} currency={currency} />
       <Line2 color={NON_LIQUID_COLOR} label="ذهب وعملات أجنبية" share={liquidTenths === null ? null : 1000 - liquidTenths} amount={nonLiquid} currency={currency} />
@@ -279,9 +285,10 @@ function Exposure({ view, currency, currencyName, priceSource }: WealthSectionPr
   const max = Math.max(...e.rows.map((r) => Math.abs(r.value)));
   return (
     <Card style={styles.list}>
+      {e.sharesShown && <BaseCaption base="netWorth" />}
       {e.rows.map((r) => {
         const isGold = r.key === 'gold';
-        const subtitle = isGold ? gramsText(r.grams ?? 0) : r.parts ? exposureParts(r.parts, r.key) : '';
+        const subtitle = !isGold && r.parts ? exposureParts(r.parts, r.key) : '';
         return (
           <View key={r.key} style={styles.rankBlock}>
             <View style={styles.row}>
@@ -293,7 +300,15 @@ function Exposure({ view, currency, currencyName, priceSource }: WealthSectionPr
                   {shareText(r.tenths)}
                 </AppText>
               )}
-              {isGold || r.key === currency ? (
+              {isGold ? (
+                // The weight, and next to it its value in the reporting currency.
+                <View>
+                  <AppText variant="moneyRow">{gramsText(r.grams ?? 0)}</AppText>
+                  <AppText variant="caption" color="textSecondary">
+                    {goldExposureValue(r.value, currency)}
+                  </AppText>
+                </View>
+              ) : r.key === currency ? (
                 <Money amount={r.value} currency={currency} size="row" />
               ) : (
                 <Money amount={r.native!} currency={r.key} size="row" converted={{ amount: r.value, currency }} />
@@ -321,7 +336,7 @@ function Exposure({ view, currency, currencyName, priceSource }: WealthSectionPr
         </AppText>
       )}
       <AppText variant="micro" color="textMuted">
-        {`النسب من صافي الثروة. ${freshnessLine('fx', e.ratesUpdatedAt, priceSource)}. الذهب بيتسعّر بالجنيه بس قيمته ماشية مع سعر الذهب، فله سطر لوحده.`}
+        {`${freshnessLine('fx', e.ratesUpdatedAt, priceSource)}. الذهب بيتسعّر بالجنيه بس قيمته ماشية مع سعر الذهب، فله سطر لوحده.`}
       </AppText>
     </Card>
   );
@@ -345,6 +360,7 @@ function Accounts({ view, currency, accountName }: WealthSectionProps) {
   return (
     <View style={styles.block}>
       <Card style={styles.list}>
+        {d.rows.length > 0 && <BaseCaption base="owned" />}
         {d.rows.map((r) => (
           <View key={r.id} style={styles.rankBlock}>
             <View style={styles.row}>
@@ -378,7 +394,7 @@ function Accounts({ view, currency, accountName }: WealthSectionProps) {
           </>
         )}
         <AppText variant="micro" color="textMuted">
-          {`النسبة من كل اللي تملكه (الحسابات والذهب والعملات).${d.emptyCount > 0 ? ` ${d.emptyCount === 1 ? 'حساب واحد فاضي مش ظاهر' : `${d.emptyCount} حسابات فاضية مش ظاهرة`}.` : ''}`}
+          {`كل اللي تملكه = الحسابات والذهب والعملات.${d.emptyCount > 0 ? ` ${d.emptyCount === 1 ? 'حساب واحد فاضي مش ظاهر' : `${d.emptyCount} حسابات فاضية مش ظاهرة`}.` : ''}`}
         </AppText>
       </Card>
       {note && (
@@ -414,7 +430,7 @@ function Gold({ view, currency, priceSource, onOpenAssets }: WealthSectionProps)
         metrics={[
           { label: 'الوزن', value: <AppText variant="moneyRow" align="center">{gramsText(g.grams)}</AppText>, tone: 'gold' },
           { label: 'قيمته النهارده', value: <Money amount={g.value} currency={currency} size="row" align="center" />, tone: 'gold' },
-          { label: 'من صافي ثروتك', value: <AppText variant="moneyRow" align="center">{goldShareText(g.shareOfNetWorth)}</AppText>, tone: 'gold' },
+          { label: 'من صافي الثروة', value: <AppText variant="moneyRow" align="center">{goldShareText(g.shareOfNetWorth)}</AppText>, tone: 'gold' },
         ]}
       />
       <ListGroup>
@@ -482,6 +498,15 @@ function Gold({ view, currency, priceSource, onOpenAssets }: WealthSectionProps)
         </AppText>
       </Pressable>
     </View>
+  );
+}
+
+// What the shares under it are shares of (decision 2: every share carries its base).
+function BaseCaption({ base }: { base: ShareBase }) {
+  return (
+    <AppText variant="caption" color="textSecondary">
+      {shareBaseCaption(base)}
+    </AppText>
   );
 }
 

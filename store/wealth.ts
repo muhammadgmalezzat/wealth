@@ -58,10 +58,13 @@ export interface Liquidity {
   liquid: number;
   // Gold + currency holdings.
   nonLiquid: number;
-  // liquid's share of liquid + nonLiquid (tenths); null when either is negative or both are zero.
+  // liquid's share of everything owned (tenths); null when there is an account below zero (liquid + nonLiquid would
+  // then not be "everything owned"), when either part is negative, or both are zero. nonLiquid's is 1000 − this.
   liquidTenths: number | null;
-  // Inside the liquid money, the Overview's figures: reserved for funds (incl. unresolved legacy) and free money
-  // (signed: negative when more is reserved than there is). null when today's position can't give them.
+  // Inside the liquid money: reserved for funds (incl. unresolved legacy) and free money = liquid − reserved (decision
+  // 7, defined once in valuePosition), the Overview's own figures, so the two tabs show identical numbers and the three
+  // always reconcile exactly (free is signed: negative when more is reserved than there is). null when today's
+  // position can't give them.
   reserved: number | null;
   free: number | null;
 }
@@ -262,7 +265,8 @@ function compute(state: State, input: WealthInput): WealthView {
   const liquidity: Liquidity = {
     liquid,
     nonLiquid,
-    liquidTenths: liquid >= 0 && nonLiquid >= 0 && liquid + nonLiquid > EPSILON ? largestRemainder([liquid, nonLiquid])[0] : null,
+    liquidTenths:
+      negative.length === 0 && liquid >= 0 && nonLiquid >= 0 && liquid + nonLiquid > EPSILON ? largestRemainder([liquid, nonLiquid])[0] : null,
     reserved: live.reserved.value,
     free: live.freeMoney.value,
   };

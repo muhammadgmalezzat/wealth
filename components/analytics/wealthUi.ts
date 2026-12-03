@@ -75,11 +75,22 @@ export function compositionLines(c: WealthComposition): CompositionLine[] {
 export const receivablesLine = (amount: number, currency: string): string =>
   `فلوس ليّا غير محصّلة: ${formatMoney(amount, currency)} (مش داخلة في صافي الثروة)`;
 
+// Every share on «الثروة» says what it is a share OF: everything owned (composition, liquid split, accounts) or net
+// worth (currencies, gold's share). A block of shares carries `shareBaseCaption` above its rows; a share standing alone
+// carries its base inline (`shareWithBase`).
+export const SHARE_BASES = { owned: 'من كل اللي تملكه', netWorth: 'من صافي الثروة' } as const;
+export type ShareBase = keyof typeof SHARE_BASES;
+export const shareBaseCaption = (base: ShareBase): string => `النسب ${SHARE_BASES[base]}`;
+export const shareWithBase = (tenths: number, base: ShareBase): string => `${shareText(tenths)} ${SHARE_BASES[base]}`;
+
 // A neutral line about where most of the assets sit. Never advice, never a limit.
 export function concentrationText(note: ConcentrationNote, accountName: (id: string) => string): string {
-  if (note.kind === 'class') return `${shareText(note.tenths)} من اللي تملكه ${CLASS_LABELS[note.id]}.`;
-  return `حساب «${accountName(note.id)}» لوحده فيه ${shareText(note.tenths)} من اللي تملكه.`;
+  if (note.kind === 'class') return `${shareWithBase(note.tenths, 'owned')} ${CLASS_LABELS[note.id]}.`;
+  return `حساب «${accountName(note.id)}» لوحده فيه ${shareWithBase(note.tenths, 'owned')}.`;
 }
+
+// The gold row of the currency exposure: the weight, and next to it its value in the reporting currency.
+export const goldExposureValue = (value: number, currency: string): string => formatMoney(value, currency);
 
 export function exposureNote(reason: CurrencyExposure['noShareReason']): string | null {
   if (reason === 'net_worth_not_positive') return 'صافي الثروة مش أكبر من صفر، فنسبة كل عملة منه مش محسوبة.';

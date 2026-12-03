@@ -146,7 +146,7 @@ const goldPerGram = (prices: PriceSet, karat: GoldKarat) =>
 export type PositionValues = Record<PointMetricId, number>;
 
 // A native position valued in `to` at `prices`, every item rounded to `to` before it is summed (INV-7), exactly as the
-// live selectors value the current state (accountValue, holdingValue, liabilityValue, the runway's free money).
+// live selectors value the current state (accountValue, holdingValue, liabilityValue); free money is liquid − reserved.
 // Throws RateMissingError when a currency has no rate in `prices.rates` (callers treat that as unavailable).
 export function valuePosition(position: DailySnapshot, prices: PriceSet, to: CurrencyCode): PositionValues {
   const value = (amount: number, from: CurrencyCode) => roundIn(convert(amount, from, to, prices.rates), to);
@@ -156,29 +156,25 @@ export function valuePosition(position: DailySnapshot, prices: PriceSet, to: Cur
   const liabilities = sumIn(position.liabilities.map((l) => value(l.remaining, l.currency)), to);
   const currencyOf = new Map(position.accounts.map((a) => [a.id, a.currency]));
 
-  // Per currency, native: liquid − account-backed reservations − unresolved = free money.
-  const pool = new Map<CurrencyCode, number[]>();
-  const add = (currency: CurrencyCode, amount: number) => pool.set(currency, [...(pool.get(currency) ?? []), amount]);
-  for (const a of position.accounts) add(a.currency, a.balance);
+  // Reserved: account-backed reservations + unresolved legacy, each valued and rounded. Free money = liquid − reserved
+  // in `to` (decision 7), so liquid, reserved and free money always reconcile exactly wherever they are shown (the
+  // Overview cards and sparklines, Compare, «الثروة»). Valuing the per-currency free amounts separately instead could
+  // differ by a rounding cent with several currencies (two SAR accounts of 0.01: 0.13 + 0.13 = 0.26 vs 0.02 SAR = 0.25).
   const reservedItems: number[] = [];
   for (const r of position.reservations) {
     const currency = currencyOf.get(r.accountId);
     if (!currency) continue;
-    add(currency, -r.amount);
     reservedItems.push(value(r.amount, currency));
   }
-  for (const u of position.unresolved) {
-    add(u.currency, -u.amount);
-    reservedItems.push(value(u.amount, u.currency));
-  }
-  const freeMoney = sumIn([...pool.entries()].map(([currency, amounts]) => value(roundIn(sumIn(amounts, currency), currency), currency)), to);
+  for (const u of position.unresolved) reservedItems.push(value(u.amount, u.currency));
+  const reserved = sumIn(reservedItems, to);
   const totalAssets = sumIn([liquid, gold, currencies], to);
   return {
     netWorth: sumIn([totalAssets, -liabilities], to),
     totalAssets,
     liquid,
-    reserved: sumIn(reservedItems, to),
-    freeMoney,
+    reserved,
+    freeMoney: sumIn([liquid, -reserved], to),
     nonLiquid: sumIn([gold, currencies], to),
     goldValue: gold,
     currencyHoldings: currencies,

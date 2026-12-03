@@ -6,6 +6,29 @@ history up to `ad66d8c`; "Unreleased" covers work not committed yet.
 
 ---
 
+## Unreleased — 2026-12-03 · branch `analytics-wealth` · 1.2.0 (OTA) · data v10 (no migration) — «الثروة» follow-ups (Phase 4 review)
+
+Not released.
+
+*For users*
+- كل نسبة في «الثروة» مكتوب جنبها هي من إيه: «من كل اللي تملكه» أو «من صافي الثروة».
+- سطر الذهب في «العملات» بقى فيه قيمته بعملة العرض جنب الجرامات.
+- الفلوس الحرة في التحليلات كلها (نظرة عامة، قارن، الثروة) = السيولة − المحجوز، فالرقم واحد في كل مكان والمجموع مظبوط
+  دايماً (قبل كده ممكن كان يفرق قرش لو عندك أكتر من عملة).
+
+*Technical*
+- `history.valuePosition().freeMoney` = liquid − reserved in the reporting currency (was each currency's free amount
+  valued separately, which could differ by a rounding cent with several currencies: two SAR accounts of 0.01 → 0.26 vs
+  0.25). One definition for the Overview cards and sparklines, Compare (Mode B) and «الثروة»
+  (`wealthView().liquidity.free` reads it). Selectors outside Analytics (`unassignedByCurrency`, `runway`, Home)
+  unchanged. `liquidTenths` is null when an account is below zero.
+- `wealthUi`: `SHARE_BASES`, `shareBaseCaption`, `shareWithBase`, `goldExposureValue`; the concentration line names its
+  base.
+- Tests: `tests/wealth.test.ts` 45 (+6); `tests/overview.test.ts` +4 (both tabs show identical free money in three
+  currencies; a recorded day follows the rule); 746 pass.
+
+---
+
 ## Unreleased — 2026-12-03 · branch `analytics-wealth` · 1.2.0 (OTA) · data v10 (no migration) — the «الثروة» tab (analytics Phase 4)
 
 Not released. Branched from `analytics` (6a2d3ed), which is not merged into `main` yet.
