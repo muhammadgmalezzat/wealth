@@ -6,6 +6,30 @@ history up to `ad66d8c`; "Unreleased" covers work not committed yet.
 
 ---
 
+## Unreleased — 2026-12-03 · branch `analytics-goals` · 1.2.0 (OTA) · data v10 (no migration) — the «الأهداف» tab (analytics Phase 5a)
+
+Not released. Branched from `analytics-wealth` (423085f), which is not merged into `main` yet.
+
+*For users*
+- قسم جديد في التحليلات: **الأهداف**. فيه: المحجوز والحر (بنفس أرقام «نظرة عامة»)، الحركة في الفترة (اتحوّش / اتصرف من
+  صناديق / اترجّع، كل واحد لوحده)، كارت لكل صندوق (المبلغ، فاضل قد إيه، المطلوب في الشهر لو فيه ميعاد، التاريخ المتوقّع أو
+  ليه مفيش)، التحويش كل شهر، والأهداف اللي اتحققت والمؤرشفة في قايمة مقفولة.
+- «الصناديق» اتنقلت من «الإنفاق» لـ«الأهداف» بنفس أرقامها.
+- A new Analytics section, **Goals**: reserved vs free, the period's contributions / fund spending / releases kept
+  apart, a card per fund (with required monthly and the estimated date or why there is none), monthly contributions,
+  and the achieved / archived funds. The funds section moved here with the same numbers.
+
+*Technical*
+- New `store/goals.ts` (`goalsView`), `components/analytics/{GoalsSection.tsx,goalsUi.ts}`; `fundsProjection` gains the
+  additive `paceMonths` and `hasSaving`; `MoneySections.FundsSection` removed (its cards live in `GoalsSection`).
+- Composition only: reserved / free / liquid are the Overview's; Σ per-fund reservations = reserved (tested in EGP, SAR,
+  USD); the cards are `fundsProjection` unchanged.
+- No schema change, no data version bump.
+- Tests: `tests/goals.test.ts` (31); 777 pass; `tsc`, `expo lint` and `check:release` clean. Not yet checked in a
+  browser or on a device.
+
+---
+
 ## Unreleased — 2026-12-03 · branch `analytics-wealth` · 1.2.0 (OTA) · data v10 (no migration) — «الثروة» follow-ups (Phase 4 review)
 
 Not released.

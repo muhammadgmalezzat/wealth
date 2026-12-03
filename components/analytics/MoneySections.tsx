@@ -1,24 +1,21 @@
-import { router } from 'expo-router';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/AppText';
-import { Card } from '@/components/ui/Card';
 import { formatMoney } from '@/components/ui/formatMoney';
 import { InsightCard } from '@/components/ui/InsightCard';
 import { ListGroup, ListRow } from '@/components/ui/ListRow';
 import { MetricGroup } from '@/components/ui/MetricGroup';
 import { Money } from '@/components/ui/Money';
-import { ProgressBar } from '@/components/ui/ProgressBar';
 import { countryName } from '@/constants/countries';
 import { currencyNameAr } from '@/constants/currencies';
-import { opacity, space } from '@/constants/theme';
-import type { DisplayCurrency, FundProjection, Insight, MoneyMap, Runway } from '@/store/analytics';
+import { space } from '@/constants/theme';
+import type { DisplayCurrency, Insight, MoneyMap, Runway } from '@/store/analytics';
 import type { CurrencyCode } from '@/store/types';
-import { formatPercent } from '@/utils/formatters';
 
-import { compactNumber, projectionPhrase, runwayPhrase } from './analyticsUi';
+import { compactNumber, runwayPhrase } from './analyticsUi';
 import { EmptyNote, NOT_ENOUGH_DATA } from './common';
 
+// The funds section («الصناديق») moved to «الأهداف» (Phase 5a, components/analytics/GoalsSection.tsx) as its cards.
 
 // «حسب البلد» (moved from «الإنفاق»'s «خريطة فلوسك» to «الثروة», Phase 4): cash, gold and currency holdings per
 // country, from moneyMap's byLocation (the same numbers as before). Its liquid-by-currency and gold-by-karat parts are
@@ -83,53 +80,6 @@ export function RunwaySection({ runway, currency }: { runway: Runway; currency: 
   );
 }
 
-// Each fund: how far along, what it holds (by currency + linked gold), and when it finishes at
-// the average pace of the last 3 months.
-export function FundsSection({ funds }: { funds: FundProjection[] }) {
-  if (funds.length === 0) return <EmptyNote>لسه معندكش صناديق.</EmptyNote>;
-  return (
-    <View style={styles.wrap}>
-      {funds.map((f) => {
-        const cash = Object.keys(f.cashByCurrency)
-          .filter((c) => Math.abs(f.cashByCurrency[c]) > 0.005)
-          .map((c) => formatMoney(f.cashByCurrency[c], c));
-        const holds = [...cash, ...(f.linkedValue > 0.005 ? [`ذهب ${formatMoney(f.linkedValue, f.currency)}`] : [])];
-        return (
-          <Pressable
-            key={f.fundId}
-            onPress={() => router.push({ pathname: '/fund/[id]', params: { id: f.fundId } })}
-            accessibilityRole="button"
-            accessibilityLabel={`${f.name}، ${formatPercent(f.pct)}`}
-            style={({ pressed }) => pressed && { opacity: opacity.pressed }}>
-            <Card style={styles.fund}>
-              <View style={styles.fundTitle}>
-                <AppText variant="bodyStrong" numberOfLines={1} style={styles.flex}>
-                  {f.name}
-                </AppText>
-                <AppText variant="bodyStrong" color={f.status === 'completed' ? 'primary700' : 'text'}>
-                  {formatPercent(Math.min(f.pct, 9.99))}
-                </AppText>
-              </View>
-              <ProgressBar progress={f.pct} height={6} />
-              <AppText variant="secondary" color="textSecondary">
-                {formatMoney(f.current, f.currency)} من {formatMoney(f.target, f.currency)}
-              </AppText>
-              {holds.length > 0 && (
-                <AppText variant="caption" color="textSecondary">
-                  فيه: {holds.join(' + ')}
-                </AppText>
-              )}
-              <AppText variant="secondary" color={f.status === 'stalled' || f.lateVsDue ? 'warning' : 'primary700'}>
-                {projectionPhrase(f)}
-              </AppText>
-            </Card>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
-
 // Up to 5 plain-language observations, each opening what it is about.
 export function InsightsSection({ insights, onPress }: { insights: Insight[]; onPress: (insight: Insight) => void }) {
   if (insights.length === 0) return <EmptyNote>مفيش ملاحظات دلوقتي.</EmptyNote>;
@@ -151,8 +101,5 @@ export function InsightsSection({ insights, onPress }: { insights: Insight[]; on
 
 const styles = StyleSheet.create({
   wrap: { gap: space.md },
-  fund: { gap: space.xs },
-  fundTitle: { flexDirection: 'row-reverse', alignItems: 'center', gap: space.sm },
-  flex: { flex: 1 },
   runwayNumbers: { alignItems: 'flex-start' },
 });

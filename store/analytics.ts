@@ -943,6 +943,10 @@ export interface FundProjection {
   linkedValue: number;
   // Average net allocation per month over the last 3 completed months (fund currency).
   pace: number;
+  // How many completed months that average covers (0: the fund has none yet, so the pace is the running month's) and
+  // whether the fund has any saving movement at all. Additive (Phase 5a): explain an estimate, change none.
+  paceMonths: number;
+  hasSaving: boolean;
   status: 'completed' | 'projected' | 'stalled';
   // When the target is reached at that pace; null when completed or the pace is 0.
   projectedDate: string | null;
@@ -985,6 +989,8 @@ export function fundsProjection(state: State, now: Date): FundProjection[] {
       cashByCurrency: fundCashByCurrency(state, fund.id),
       linkedValue: fundLinkedValue(state, fund.id),
       pace,
+      paceMonths: observed.length,
+      hasSaving: moves.length > 0,
       status,
       projectedDate,
       dueDate,

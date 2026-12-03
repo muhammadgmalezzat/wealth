@@ -123,10 +123,10 @@ components/
   assets/HoldingSheet       Holding details (value, cost, value difference, linked fund) + delete
   assets/assetsUi.ts        Pure: LOCATION_LABELS, ACCOUNT_TYPE_ICONS, holdingTitle, signedDifference, groupAccounts
   categories/CategorySheet  Add / edit / archive / restore / delete a category
-  analytics/                Analytics tab: OverviewSection, SpendingSection, WealthSection (Phase 4), CashflowBars,
+  analytics/                Analytics tab: OverviewSection, SpendingSection, WealthSection (Phase 4), GoalsSection (5a), CashflowBars,
                             SpendingFootprintCard, Sparkline, NetWorthChart, PeriodSheet, CompareRow, MoneySections
-                            (by country · runway · funds · insights), common.tsx; pure: analyticsUi.ts, overviewUi.ts,
-                            spendingUi.ts, wealthUi.ts, seriesLayout.ts (line / bars / donut / stacked geometry),
+                            (by country · runway · insights), common.tsx; pure: analyticsUi.ts, overviewUi.ts,
+                            spendingUi.ts, wealthUi.ts, goalsUi.ts, seriesLayout.ts (line / bars / donut / stacked geometry),
                             sankeyLayout.ts, categoryIcons.ts
   dashboard/                SafeToSpendCard, MonthlySnapshot, RecurringCard (جاي قريب),
                             NetWorthCard (+ change vs last month), NextActionsCard,
@@ -680,6 +680,40 @@ Exchange rates and gold prices come from free, key-less APIs called straight fro
 - `netWorthChange(state, now)`: live net worth − last month's snapshot (`pct` = change ÷
   |start|, null from 0); null without the snapshot.
 
+### «الأهداف» tab (Phase 5a: `store/goals.ts`, `components/analytics/{GoalsSection.tsx,goalsUi.ts}`)
+
+- **Fourth chip «الأهداف»**, shared pill / sheet / currency. Current figures (reserved, free, cards, closed funds) are
+  today's; the period drives the movements and the monthly chart.
+- **`goalsView(state, { period, currency, now, dailyStore })`** (pure, memoized):
+  - `summary`: liquid, reserved and free = the Overview's (`pointValues(today)`, free = liquid − reserved, decision 7);
+    reserved split into account-backed + legacy unresolved (native per currency, never assigned to an account), each
+    the sum of the live position's items valued and rounded exactly like `valuePosition`, so Σ per fund = reserved.
+    Counts: active goals, other active funds, achieved goals (the current `achievedAt`), archived. `atPeriodEnd`: when
+    the period ended before today, reserved that day from a daily snapshot, else unavailable with its reason (never
+    rebuilt from movements).
+  - `periodTotals` and per card `period` (fund currency and reporting): **contributions** (`isContribution`: 'reserve',
+    positive 'adjust'; an achieved goal's only up to the day it was achieved), **spending** («من صندوق»: 'spend'
+    movements dated by their expense, at its rates; a spend whose expense is gone by its movement's date,
+    `danglingSpends`), **released** ('release' + 'cover' + negative 'adjust'; `cover` the part that covered spending).
+    'reallocate' / 'follow_*' are none of the three. Contributions are never expenses (`periodTotals` untouched).
+  - `cards`: active funds by priority. `projection` = `fundsProjection` (the old «الصناديق» numbers, unchanged; it
+    gains the additive `paceMonths` and `hasSaving`); progress amount, remaining, the same in the reporting currency;
+    holdings (native + value); `requiredMonthly` (`fundRequiredMonthly`) only with a target date; `estimate` kind
+    `completed` · `projected` (paceMonths 0 = the running month only, said) · `no_saving` · `not_saving` (net pace ≤ 0).
+    Spending never lowers the pace (`countsAsSaving` excludes 'spend').
+  - `closed`: achieved (newest first) then archived funds; contributed (up to the achieved day), spent, what is still
+    reserved. The achieved date is labelled as the current status.
+  - `trends`: contributions per month ('all' in the reporting currency, each card in its currency), the same window as
+    «التدفق الشهري» (≥ 6 months to the period's end, the period's own months when longer); months before tracking or
+    before the fund was created are null (not drawn); the running month marked; `required` = the card's
+    `requiredMonthly` (a current figure, drawn as a dashed reference line and labelled so).
+- **Moved from «الإنفاق»:** `FundsSection` is removed; its cards are «أهدافك وصناديقك» here with the same numbers and
+  the same projected / completed wording (`projectionPhrase`); a fund without an estimate now says why. «الإنفاق» keeps
+  «ملاحظات».
+- **Honesty labels:** movements are dated by the day they were made; «من صندوق» is dated by its expense and goes away
+  when the expense is edited or deleted; a dangling spend is said; the achieved date is the current status.
+- No schema change, no data version bump.
+
 ### «الثروة» tab (Phase 4: `store/wealth.ts`, `components/analytics/{WealthSection.tsx,wealthUi.ts}`, `seriesLayout.stackedLayout`)
 
 - **Third section chip «الثروة»** on the shared pill, sheet and currency segment (no extra controls). Today's figures
@@ -725,7 +759,7 @@ Exchange rates and gold prices come from free, key-less APIs called straight fro
   (`LocationSection`). The money map's liquid-by-currency rows became «العملات» (same native amounts and values) and its
   gold-by-karat rows became «الذهب» (same grams and values). **One intended difference:** a holding without a recorded
   cost no longer shows a cost of 0 and its whole value as a gain; its cost and difference are «مش متسجلة». «الإنفاق»
-  keeps «ملاحظات» and «الصناديق» (the funds go to «الأهداف» in Phase 5).
+  keeps «ملاحظات» («الصناديق» moved to «الأهداف» in Phase 5a).
 - **Charts:** the composition donut (`donutSlices`, tap a slice), two-part split bars, ranked bars, gold value over
   time (`NetWorthChart` with the new `color` / `fill` / `title` props, from 2 recorded days), and the stacked «ثروتك
   عبر الوقت» (`stackedLayout`: scale from 0, one area per run of stackable days, a lone day as a thin bar, nothing in
@@ -750,7 +784,7 @@ Exchange rates and gold prices come from free, key-less APIs called straight fro
   transactions), «المصروف يوم بيوم» (`singleBars` with a dashed average line, tap for a day), «قارن بند» (a category
   across A and B, `compareCategory`), «اتصرف من فين» (by account / currency), «اتدفع منين» (funds vs free, one-time).
   Then the sections kept from the old tab — «ملاحظات», «الصناديق» (and, until Phase 4 moved them to «الثروة»,
-  «خريطة فلوسك» and «فلوسك تكفي لحد إمتى») — on `legacyPeriodOf(period)` (the old preset for this month / 3 / 6 / 12 months / since start, a custom range otherwise),
+  «خريطة فلوسك» and «فلوسك تكفي لحد إمتى»; «الصناديق» moved to «الأهداف» in Phase 5a) — on `legacyPeriodOf(period)` (the old preset for this month / 3 / 6 / 12 months / since start, a custom range otherwise),
   so their numbers are exactly the old ones.
 - **Removed** (replaced): `AnalyticsControls`, `SankeyChart` (→ the donut), `TrendSection` (→ «التدفق الشهري» on the
   Overview), `BreakdownSection` (→ the ranked list), `NetWorthSection` (→ the hero's «شهري» view). The pure helpers
@@ -1813,7 +1847,7 @@ File (`wealth-backup-YYYY-MM-DD.json`):
 
 ## 14. Testing
 
-`npm run test:logic` → `tsx --test tests/logic.test.ts tests/dailySnapshots.test.ts tests/analyticsEngine.test.ts tests/overview.test.ts tests/charts.test.ts tests/spending.test.ts tests/wealth.test.ts` (746 tests on 2026-12-03, ~20 s; the encrypted round
+`npm run test:logic` → `tsx --test tests/logic.test.ts tests/dailySnapshots.test.ts tests/analyticsEngine.test.ts tests/overview.test.ts tests/charts.test.ts tests/spending.test.ts tests/wealth.test.ts tests/goals.test.ts` (777 tests on 2026-12-03, ~20 s; the encrypted round
 trip uses the real 200k-iteration KDF). Suites: migrations (v0–v7), net worth, funds, unassigned,
 month summary, transfers, validation, one fund per holding, set current balance, editFund,
 parseAmount, transaction lists, editing transactions, day labels, allocation/cover/sinking,
@@ -1841,6 +1875,8 @@ rate changes, Sankey balance / top-5 / drill totals, trend, breakdown with previ
 series by location and estimated points, money map, runway, fund projections, every insight trigger and the
 limit of 5, drill params), snapshot breakdowns, and the Analytics UI helpers (compact numbers, axis, phrases,
 stacked fallback, Sankey layout), and dark theme contrast (text, emerald, gold, warning, danger and chart colours on every ground; dark-on-emerald for primary buttons).
+
+Goals suites (Phase 5a, `tests/goals.test.ts`, 31 tests): in EGP, SAR and USD Σ of every fund's reservations = the Overview's reserved and account-backed + legacy = reserved; reserved + free = liquid exactly (incl. a rounding trap) and free = the Overview's; the cards are exactly `fundsProjection` in priority order and the old wording; contributions / spending / releases apart (a month's figures, = the engine's fundContributions except an achieved goal's later ones), contributions never change spending, spending never changes the pace, spending dated by its expense (backdated, dangling), covers; before tracking → null; native vs reporting, remaining, required only with a date, every estimate reason; achieved / archived (out of the cards, contributions only up to the achieved day, reopened counts again); reserved at a past period end only from a daily snapshot; the trend (not drawn before the fund or tracking, the running month, required line, = the period's contributions); no NaN for every preset × currency; read-only; empty; copy.
 
 Wealth suites (Phase 4, `tests/wealth.test.ts`, 45 tests; the cross-tab check is in `tests/overview.test.ts`: the Overview and «الثروة» show identical free money = liquid − reserved for a SAR case with a rounding trap, in three currencies, and a recorded day follows the same rule): decision 7 (free = liquid − reserved, exact, incl. a two-account SAR case where the per-currency figure would show a one-cent gap, and reservations in several currencies × three reporting currencies), decision 2 captions, decision 3 gold value; in EGP, SAR and USD the composition's net worth = the Overview's net worth = `netWorth`, total assets = the Assets hero, the exposure rows add up to net worth; gold value = Σ `holdingValue` (the Assets screen) = the money map's, per-karat grams and values equal the old rows; liquid / reserved / free equal the Overview, reserved + free = liquid; shares = 1000 tenths (classes, exposure, liquid split, accounts + holdings) and none (never NaN) when net worth ≤ 0 or a currency is negative; liabilities null when untracked, a real 0 when paid off; receivables apart and changing nothing; reservations never add to assets (INV-A4); an overdraft subtracted apart; class and ranking order; concentration only from the threshold with two items, neutral text; native amounts unchanged by the reporting currency (INV-A2); gold cost only where recorded (partial and none), share of net worth; history gaps null, today live = the composition, no record → only today, a negative layer not stacked; runway and by-country equal the old selectors; read-only on a deep-frozen state (INV-A1); stacked geometry (gaps, lone bar, zero floor, no NaN); copy. Not yet walked through in a browser or on a device (see the Phase 4 notes in CHANGELOG).
 
