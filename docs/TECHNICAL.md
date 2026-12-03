@@ -709,7 +709,7 @@ Exchange rates and gold prices come from free, key-less APIs called straight fro
   |---|---|---|
   | `cashflow_warning` | the latest complete month of the 6-month window has net < −0.005 | that «التدفق الشهري» bar |
   | `budget_overrun` | this month's plan has a line with remaining < −0.005 | `overspentLines` / `planProgress` |
-  | `liquidity_drop` | free money at the previous measured end and at this end, both **recorded**, previous > 0, fell ≥ 20 % | the Overview's free money card and its previous end |
+  | `liquidity_drop` | **liquid** money (reserved + free = what is in the accounts) at the previous measured end and at this end, both **recorded**, previous > 0, fell ≥ 20 % (not free money: reserving for a goal lowers free money without spending anything) | the Overview's «السيولة» at both ends |
   | `goal_delay` | an active fund projected after its due date, or `fundStatus` behind | `fundsProjection` |
   | `emergency_coverage` | an emergency fund exists and covers < 1 month (the NBA's rule) | the `emergencyCoverage` indicator |
   | `spending_trend` | \|spending change\| ≥ 10 % (aligned), both sides ≥ 7 tracked days, no untracked / unaligned note | `comparePeriods` (the spending card) |
@@ -720,9 +720,13 @@ Exchange rates and gold prices come from free, key-less APIs called straight fro
   | `one_time` | one-time spending ≥ 10 % of the period's spending (old rule) | `oneTimeSpend` |
   | `net_worth_milestone` | net worth crosses a milestone (10k … 10M) upward between the period's first **recorded** day and today | `netWorthDailySeries` (the hero chart) |
 
-- The old `analytics.insights` (6 rules on the legacy period) is no longer used by any screen; its thresholds live on in
+- The old `analytics.insights` (6 rules on the legacy period) and its tests are **deleted**; its thresholds live on in
   the new rules (category increase, savings change, one-time; fund behind → goal delay; overspent months → cash-flow
-  warning; gold share → asset concentration at «الثروة»'s 50 %). It and its tests are kept until a cleanup is approved.
+  warning; gold share → asset concentration at «الثروة»'s 50 %).
+- **Section chips** (`ChipScroller` in `components/ui/Chip.tsx`): one line that scrolls sideways, never wraps and never
+  truncates a label (`single` chips: one line, no shrink); right to left by `row-reverse` (the app has no I18nManager
+  RTL), so the selected chip is scrolled into view with `chipScrollOffset` (`components/ui/chipScroll.ts`, pure:
+  centred, clamped, 0 for unknown sizes) on first layout and whenever it changes (also from `?section=`).
 - No schema change, no data version bump.
 
 ### «الأهداف» tab (Phase 5a: `store/goals.ts`, `components/analytics/{GoalsSection.tsx,goalsUi.ts}`)
@@ -1892,7 +1896,7 @@ File (`wealth-backup-YYYY-MM-DD.json`):
 
 ## 14. Testing
 
-`npm run test:logic` → `tsx --test tests/logic.test.ts tests/dailySnapshots.test.ts tests/analyticsEngine.test.ts tests/overview.test.ts tests/charts.test.ts tests/spending.test.ts tests/wealth.test.ts tests/goals.test.ts tests/insights.test.ts` (807 tests on 2026-12-03, ~20 s; the encrypted round
+`npm run test:logic` → `tsx --test tests/logic.test.ts tests/dailySnapshots.test.ts tests/analyticsEngine.test.ts tests/overview.test.ts tests/charts.test.ts tests/spending.test.ts tests/wealth.test.ts tests/goals.test.ts tests/insights.test.ts` (803 tests on 2026-12-03, ~20 s; the encrypted round
 trip uses the real 200k-iteration KDF). Suites: migrations (v0–v7), net worth, funds, unassigned,
 month summary, transfers, validation, one fund per holding, set current balance, editFund,
 parseAmount, transaction lists, editing transactions, day labels, allocation/cover/sinking,
@@ -1921,7 +1925,7 @@ series by location and estimated points, money map, runway, fund projections, ev
 limit of 5, drill params), snapshot breakdowns, and the Analytics UI helpers (compact numbers, axis, phrases,
 stacked fallback, Sankey layout), and dark theme contrast (text, emerald, gold, warning, danger and chart colours on every ground; dark-on-emerald for primary buttons).
 
-Insights and health suites (Phase 5b, `tests/insights.test.ts`, 30 tests): every insight rule fires exactly at its threshold and not just below it (cash-flow −0.01 / 0, budget +0.01 / at the limit, liquidity −20 % / −19.99 %, goal late / reached / no date, emergency under / at 1 month, spending ±10 % / 9.999 %, category 20 % / 19.999 %, savings gap, recurring ±10 % / 9.99 %, concentration, one-time 10 % / 9.999 %, milestone crossed / not), each citing the same numbers as its card (cash-flow bar, plan line, the Overview's free money, fundsProjection, the emergency indicator, the spending card, the category list, the hero series); no insight on an empty ledger, before tracking, or without a record where one is needed; 7 tracked days; no NaN for every preset × currency; ranking and the Overview cut; determinism; copy without advice words. Indicators: every formula against its source selector (comparison, Overview free money, runway, cashflowChart, planProgress, fundsProjection), complete months (tracking mid-month excluded), hidden when unsupported, neutral changes, no judging words. A threshold shifted on purpose (20 % → 21 %) made a test fail.
+Insights and health suites (Phase 5b, `tests/insights.test.ts`, 33 tests): every insight rule fires exactly at its threshold and not just below it (cash-flow −0.01 / 0, budget +0.01 / at the limit, liquid money −20 % / −19.99 % and a large reservation without spending never firing (it fails against the old free-money rule), goal late / reached / no date, emergency under / at 1 month, spending ±10 % / 9.999 %, category 20 % / 19.999 %, savings gap, recurring ±10 % / 9.99 %, concentration, one-time 10 % / 9.999 %, milestone crossed / not), each citing the same numbers as its card (cash-flow bar, plan line, the Overview's free money, fundsProjection, the emergency indicator, the spending card, the category list, the hero series); no insight on an empty ledger, before tracking, or without a record where one is needed; 7 tracked days; no NaN for every preset × currency; ranking and the Overview cut; determinism; copy without advice words; the chip scroll offset (centred, clamped, never NaN). Indicators: every formula against its source selector (comparison, Overview free money, runway, cashflowChart, planProgress, fundsProjection), complete months (tracking mid-month excluded), hidden when unsupported, neutral changes, no judging words. A threshold shifted on purpose (20 % → 21 %) made a test fail.
 
 Goals suites (Phase 5a, `tests/goals.test.ts`, 31 tests): in EGP, SAR and USD Σ of every fund's reservations = the Overview's reserved and account-backed + legacy = reserved; reserved + free = liquid exactly (incl. a rounding trap) and free = the Overview's; the cards are exactly `fundsProjection` in priority order and the old wording; contributions / spending / releases apart (a month's figures, = the engine's fundContributions except an achieved goal's later ones), contributions never change spending, spending never changes the pace, spending dated by its expense (backdated, dangling), covers; before tracking → null; native vs reporting, remaining, required only with a date, every estimate reason; achieved / archived (out of the cards, contributions only up to the achieved day, reopened counts again); reserved at a past period end only from a daily snapshot; the trend (not drawn before the fund or tracking, the running month, required line, = the period's contributions); no NaN for every preset × currency; read-only; empty; copy.
 

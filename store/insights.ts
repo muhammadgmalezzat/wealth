@@ -34,7 +34,8 @@ export const CATEGORY_INCREASE_SHARE = 0.05;
 // income since tracking started).
 export const SAVINGS_GAP = 0.05;
 export const SAVINGS_MIN_MONTHS = 2;
-// Liquidity drop: free money fell 20 % or more between two RECORDED ends (the period's and the previous one's).
+// Liquidity drop: total liquid money (reserved + free = what is in the accounts) fell 20 % or more between two RECORDED
+// ends (the period's and the previous one's). Not free money: reserving for a goal moves free → reserved with no spending.
 export const LIQUIDITY_DROP_PCT = 0.2;
 // Emergency coverage: an emergency fund exists and holds less than this many months of average essentials (the Next
 // Best Action's own rule).
@@ -172,11 +173,11 @@ function compute(state: State, input: InsightsInput): InsightItem[] {
     }
   }
 
-  // 3. Liquidity drop: free money at the two recorded ends (the Overview's free money card and its change).
+  // 3. Liquidity drop: liquid money at the two recorded ends (the Overview's «السيولة», reserved + free exactly).
   if (measured && prev?.measured) {
     const end = measured.to > today ? today : measured.to;
-    const a = pointValues(state, dailyStore, prev.measured.to, currency, now).metrics.freeMoney;
-    const b = pointValues(state, dailyStore, end, currency, now).metrics.freeMoney;
+    const a = pointValues(state, dailyStore, prev.measured.to, currency, now).metrics.liquid;
+    const b = pointValues(state, dailyStore, end, currency, now).metrics.liquid;
     if (a.quality === 'recorded' && b.quality === 'recorded' && a.value !== null && b.value !== null && a.value > EPSILON) {
       const change = compareValues(a, b, { kind: 'amount', goodWhen: 'none', currency });
       if (change.delta !== null && (b.value - a.value) / a.value <= -LIQUIDITY_DROP_PCT + 1e-12) {
@@ -186,7 +187,7 @@ function compute(state: State, input: InsightsInput): InsightItem[] {
           range: { from: prev.measured.to, to: end },
           numbers: { previous: a.value, current: b.value, delta: change.delta, pct: (b.value - a.value) / a.value },
           tone: 'attention',
-          target: { type: 'section', section: 'goals' },
+          target: { type: 'section', section: 'wealth' },
           weight: -change.delta,
         });
       }

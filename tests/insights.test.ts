@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import * as hui from '@/components/analytics/healthUi';
+import { chipScrollOffset } from '@/components/ui/chipScroll';
 import { insightCopy } from '@/components/analytics/insightsUi';
 import * as analytics from '@/store/analytics';
 import { cashflowChart } from '@/store/cashflowCharts';
@@ -58,7 +59,7 @@ describe('insight rules: fire at the boundary, not just below it', () => {
     assert.equal(find(run(world({ transactions: [expense('e-g', 9_000, '2026-11-10')] })), 'budget_overrun'), undefined); // no plan
   });
 
-  it('liquidity drop: free money −20 % between two recorded ends fires; −19.99 % does not; no record, nothing', () => {
+  it('liquidity drop: liquid money −20 % between two recorded ends fires; −19.99 % does not; no record, nothing', () => {
     const at = (spent: number) => world({ transactions: [expense('e-n', spent, '2026-11-05')] });
     const store = (s: FinanceState) => recordOn(s, '2026-10-26');
     const s20 = at(2_000);
@@ -69,10 +70,24 @@ describe('insight rules: fire at the boundary, not just below it', () => {
     const s19 = at(1_999);
     assert.equal(find(run(s19, store(s19)), 'liquidity_drop'), undefined);
     assert.equal(find(run(s20, null), 'liquidity_drop'), undefined);
-    // The same two numbers as the Overview's free money card and its previous end.
+    // The same two numbers as the Overview's liquid figure at both ends.
     const o = overview(s20, { period: periodOf(s20), alignment: 'elapsed', currency: 'EGP', now: NOW, dailyStore: store(s20) });
-    assert.equal(o.current.metrics.freeMoney.value, fired.numbers.current);
-    assert.equal(o.previous!.metrics.freeMoney.value, fired.numbers.previous);
+    assert.equal(o.current.metrics.liquid.value, fired.numbers.current);
+    assert.equal(o.previous!.metrics.liquid.value, fired.numbers.previous);
+  });
+
+  it('liquidity drop: a large reservation with no spending does NOT fire (free money falls, liquid does not)', () => {
+    const s = world({ funds: [fund('f-home')], reservationMovements: [movement('m-big', 'reserve', 9_000, '2026-11-05', { fundId: 'f-home' })] });
+    // Recorded on 26 Oct as the app saw it then: the reservation (made 5 Nov) did not exist yet.
+    const store = recordOn({ ...s, reservationMovements: [] }, '2026-10-26');
+    const before = overview(s, { period: periodOf(s), alignment: 'elapsed', currency: 'EGP', now: NOW, dailyStore: store }).previous!.metrics;
+    assert.equal(before.freeMoney.value, 10_000);
+    const o = overview(s, { period: periodOf(s), alignment: 'elapsed', currency: 'EGP', now: NOW, dailyStore: store });
+    // Free money fell 90 % …
+    assert.equal(o.current.metrics.freeMoney.value, 1_000);
+    // … but the money is all still there.
+    assert.equal(o.current.metrics.liquid.value, 10_000);
+    assert.equal(find(run(s, store), 'liquidity_drop'), undefined);
   });
 
   it('goal delay: projected after its date fires (with the projection\'s numbers); a reached goal does not', () => {
@@ -366,5 +381,19 @@ describe('health indicators: formulas and reconciliation', () => {
     const s = world({ transactions: [income('i', '2026-11-01', 9_000), expense('e', 3_000, '2026-11-05')] });
     assert.equal(strip(hui.valueText(indicator(s, 'essentialCoverage'))), '3×');
     assert.equal(strip(hui.valueText(indicator(s, 'savingsRate'))), '66.7%');
+  });
+});
+
+describe('section chips: horizontal scroll offset (RTL by row-reverse)', () => {
+  it('centres the selected chip, clamped to the scrollable range', () => {
+    // content 600 wide, viewport 300: the first chip sits at the right end (x 520..600).
+    assert.equal(chipScrollOffset(520, 80, 300, 600), 300); // clamped to the max: shows the right end
+    assert.equal(chipScrollOffset(0, 80, 300, 600), 0); // the last chip, at the left end
+    assert.equal(chipScrollOffset(260, 80, 300, 600), 150); // centred
+  });
+  it('content narrower than the viewport, or sizes not known yet: 0, never NaN', () => {
+    assert.equal(chipScrollOffset(100, 80, 400, 300), 0);
+    assert.equal(chipScrollOffset(100, 80, 0, 300), 0);
+    assert.equal(chipScrollOffset(Number.NaN, 80, 300, 600), 0);
   });
 });

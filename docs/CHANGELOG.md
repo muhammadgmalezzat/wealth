@@ -6,6 +6,24 @@ history up to `ad66d8c`; "Unreleased" covers work not committed yet.
 
 ---
 
+## Unreleased — 2026-12-03 · branch `analytics-insights` · 1.2.0 (OTA) · data v10 (no migration) — Phase 5b review follow-ups
+
+Not released.
+
+*For users*
+- ملاحظة «السيولة قلّت» بقت بتبص على كل اللي في حساباتك (المحجوز + الحر)، فالحجز لهدف مبقاش بيطلّعها غلط.
+- أقسام التحليلات في سطر واحد بيتسحب يمين وشمال، من غير ما أي اسم يتقطع أو ينزل سطر، والقسم المختار بيبان دايماً.
+
+*Technical*
+- `insights.ts` rule `liquidity_drop` reads `metrics.liquid` at both recorded ends (was `freeMoney`); copy and target
+  («الثروة») updated.
+- New `ChipScroller` (`components/ui/Chip.tsx`; `Chip` gains `single`) and pure `chipScrollOffset`
+  (`components/ui/chipScroll.ts`); the Analytics section chips use it.
+- Deleted the unused `analytics.insights` (+ `Insight`, `InsightTarget`, `MAX_INSIGHTS`, its thresholds) and its 7 tests.
+- Tests: +3 (a large reservation without spending never fires; it fails against the old rule; scroll offset); 803 pass.
+
+---
+
 ## Unreleased — 2026-12-03 · branch `analytics-insights` · 1.2.0 (OTA) · data v10 (no migration) — health indicators and insights (analytics Phase 5b)
 
 Not released. Branched from `analytics-goals` (d938415, Phase 5a), which is not merged into `main` yet.

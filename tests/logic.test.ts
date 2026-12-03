@@ -4222,7 +4222,6 @@ describe('native amounts never drift with the rates', () => {
 // --- Analytics ------------------------------------------------------------------------
 
 describe('analytics', () => {
-  const OCT_26 = new Date(2026, 9, 26, 12);
   const tx = (
     id: string,
     type: 'income' | 'expense',
@@ -4886,87 +4885,6 @@ describe('analytics', () => {
     });
   });
 
-  describe('insights', () => {
-    const ids = (list: analytics.Insight[]) => list.map((i) => i.id);
-
-    it('biggest category increase and a savings rate below your average', () => {
-      const s = ledger();
-      const list = analytics.insights(s, query(s, 'month'), NOW);
-      assert.deepEqual(ids(list), ['category-increase', 'savings-rate']);
-      const increase = list[0];
-      assert.ok(increase.text.includes('أكل وبقالة'));
-      assert.equal(increase.tone, 'attention');
-      assert.deepEqual(increase.target, { type: 'drill', filter: { type: 'expense', categoryIds: [CATEGORY_IDS.groceries] } });
-      assert.ok(list[1].text.includes('أقل من متوسطك'));
-      assert.deepEqual(list[1].target, { type: 'trend' });
-    });
-
-    it('a savings rate above your average is good news', () => {
-      const s = ledger();
-      const better = withTx(s, tx('bonus', 'income', CATEGORY_IDS.otherIncome, 6000, '2026-10-14'));
-      const list = analytics.insights(better, query(better, 'month'), NOW);
-      const rate = list.find((i) => i.id === 'savings-rate')!;
-      assert.equal(rate.tone, 'ok');
-      assert.ok(rate.text.includes('أعلى من متوسطك'));
-    });
-
-    it('one-time spending in the period, even when the toggle leaves it out of the totals', () => {
-      const s = ledger();
-      const q = { period: { kind: 'custom' as const, from: '2026-09-01', to: '2026-09-30' }, currency: 'EGP' as const, includeOneTime: false };
-      const list = analytics.insights(s, q, NOW);
-      const oneTime = list.find((i) => i.id === 'one-time')!;
-      assert.ok(oneTime);
-      assert.deepEqual(oneTime.target, { type: 'drill', filter: { type: 'expense', oneTimeOnly: true } });
-      // 4,000 of 9,500 in all.
-      assert.ok(oneTime.text.includes('4,000'));
-      assert.equal(analytics.insights(s, query(s, 'month'), NOW).some((i) => i.id === 'one-time'), false);
-    });
-
-    it('months where spending beat income', () => {
-      const s = withTx(ledger(), tx('big', 'expense', 'cat-lifestyle-gadgets', 9000, '2026-08-20'));
-      const over = analytics.insights(s, query(s, '3m'), NOW).find((i) => i.id === 'overspent-months')!;
-      assert.ok(over);
-      assert.ok(over.text.includes('أغسطس'));
-      assert.deepEqual(over.target, { type: 'trend' });
-      assert.equal(analytics.insights(ledger(), query(ledger(), '3m'), NOW).some((i) => i.id === 'overspent-months'), false);
-    });
-
-    it('a fund that is behind schedule, and gold as a large share of net worth', () => {
-      const s: FinanceState = {
-        ...ledger(),
-        funds: [...ledger().funds, fund({ id: 'late', name: 'جواز', targetAmount: 60000, deadline: '2027-03-31', priority: 2 })],
-        holdings: [{ id: 'g1', type: 'gold', name: 'g', weightGrams: 100, karat: 24, purchaseCost: { amount: 500000, currency: 'EGP' }, purchaseRateSnapshotId: S125.id, country: 'EG', updatedAt: T0 }],
-      };
-      const list = analytics.insights(s, query(s, 'month'), OCT_26);
-      const behind = list.find((i) => i.id === 'fund-behind')!;
-      assert.ok(behind.text.includes('جواز'));
-      assert.deepEqual(behind.target, { type: 'fund', fundId: 'late' });
-      const share = list.find((i) => i.id === 'gold-share')!;
-      assert.ok(share);
-      assert.deepEqual(share.target, { type: 'assets' });
-      // Mid-month the fund is only "pending".
-      assert.equal(analytics.insights(s, query(s, 'month'), NOW).some((i) => i.id === 'fund-behind'), false);
-    });
-
-    it('shows at most 5, most important first', () => {
-      const base = ledger();
-      const s: FinanceState = {
-        ...base,
-        funds: [...base.funds, fund({ id: 'late', name: 'جواز', targetAmount: 60000, deadline: '2027-03-31', priority: 2 })],
-        holdings: [{ id: 'g1', type: 'gold', name: 'g', weightGrams: 100, karat: 24, purchaseCost: { amount: 500000, currency: 'EGP' }, purchaseRateSnapshotId: S125.id, country: 'EG', updatedAt: T0 }],
-        // A big one-time purchase in October: spending beats income and it dominates.
-        transactions: [...base.transactions, tx('huge', 'expense', 'cat-essentials-home-setup', 5000, '2026-10-14', { oneTime: true })],
-      };
-      const list = analytics.insights(s, query(s, 'month'), OCT_26);
-      assert.equal(list.length, analytics.MAX_INSIGHTS);
-      assert.deepEqual(ids(list), ['category-increase', 'savings-rate', 'one-time', 'fund-behind', 'overspent-months']);
-    });
-
-    it('has nothing to say about a quiet period', () => {
-      const s = withTx({ ...emptyState(), settings: { ...emptyState().settings, trackingStartDate: '2026-08-01' } }, tx('i', 'income', 'cat-income-salary', 1000, '2026-10-01'));
-      assert.deepEqual(analytics.insights(s, query(s, 'month'), NOW), []);
-    });
-  });
 
   describe('drill-down', () => {
     it('lists the transactions behind a filter, newest first, with their total', () => {

@@ -692,7 +692,9 @@ indicators and insights». Choices made while building (for review):
 | Average monthly expenses | complete months only (ended, fully tracked), last 3, one-time expenses left out |
 | Changes | neutral tone always; unavailable (with the reason) where the past value isn't recorded (emergency, goal progress, liquidity without a record at the previous end) |
 | Thresholds | triggers only, exported constants; reused from the old insights (20 % / 5 %, 5 points, 10 %), the NBA (emergency < 1 month) and Phase 4 (concentration 50 %); new ones: spending ±10 %, 7 tracked days, liquidity −20 %, recurring ±10 %, milestones 10k…10M |
-| Old insights | `analytics.insights` unused, kept with its tests until a cleanup is approved; gold share 30 % retired in favour of «الثروة»'s 50 % concentration |
+| Old insights | `analytics.insights` and its tests deleted (approved follow-up); gold share 30 % retired in favour of «الثروة»'s 50 % concentration |
+| Liquidity drop (review follow-up) | on **liquid** money (reserved + free), not free money, so reserving for a goal never raises it; −20 % and the two-recorded-ends rule kept |
+| Section chips (review follow-up) | one horizontally scrolling line (`ChipScroller`), never wrapped or truncated, the selected chip scrolled into view |
 
 ## 16. Data schema and migration (data v10) — as built in Phase 1a
 

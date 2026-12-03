@@ -11,7 +11,7 @@ import { PeriodPill, PeriodSheet, type PeriodChoice } from '@/components/analyti
 import { SpendingSection } from '@/components/analytics/SpendingSection';
 import { WealthSection } from '@/components/analytics/WealthSection';
 import { AppText } from '@/components/ui/AppText';
-import { Chip, ChipRow } from '@/components/ui/Chip';
+import { Chip, ChipRow, ChipScroller } from '@/components/ui/Chip';
 import { LoadingView } from '@/components/ui/LoadingView';
 import { Screen } from '@/components/ui/Screen';
 import { SectionHeader } from '@/components/ui/SectionHeader';
@@ -132,11 +132,8 @@ export default function AnalyticsScreen() {
   const currencies = currencyList(state);
   const header = (
     <View style={styles.header}>
-      <ChipRow>
-        {SECTIONS.map((s) => (
-          <Chip key={s.value} label={s.label} selected={section === s.value} onPress={() => setSection(s.value)} />
-        ))}
-      </ChipRow>
+      {/* One scrolling line: never wraps or truncates; the selected chip is scrolled into view (also from ?section=). */}
+      <ChipScroller options={SECTIONS} value={section} onChange={setSection} accessibilityLabel="أقسام التحليلات" />
       <View style={styles.controls}>
         <View style={styles.flex}>
           <PeriodPill period={period} onPress={() => setSheet('period')} />

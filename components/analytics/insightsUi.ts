@@ -48,9 +48,9 @@ export function insightCopy(item: InsightItem, names: InsightNames): InsightCopy
       };
     case 'liquidity_drop':
       return {
-        headline: `الفلوس الحرة قلّت ${pct(Number(n.pct))}: من ${m('previous')} لـ ${m('current')}`,
-        explanation: 'من التسجيل اليومي في آخر الفترة اللي فاتت لآخر الفترة دي. التحويش للصناديق بيقلّل الفلوس الحرة كمان.',
-        action: 'شوف الأهداف',
+        headline: `السيولة قلّت ${pct(Number(n.pct))}: من ${m('previous')} لـ ${m('current')}`,
+        explanation: 'كل اللي في حساباتك (المحجوز + الحر)، من التسجيل اليومي في آخر الفترة اللي فاتت لآخر الفترة دي. الحجز لصندوق مش بيغيّرها.',
+        action: 'شوف الثروة',
       };
     case 'goal_delay':
       return n.reason === 'late'
