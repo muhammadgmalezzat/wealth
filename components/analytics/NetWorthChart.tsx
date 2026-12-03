@@ -5,7 +5,7 @@ import Svg, { Circle, Line, Path } from 'react-native-svg';
 import { AppText } from '@/components/ui/AppText';
 import { formatDateAr } from '@/components/ui/formatDateAr';
 import { formatMoney } from '@/components/ui/formatMoney';
-import { colors, space } from '@/constants/theme';
+import { colors, space, type ColorToken } from '@/constants/theme';
 
 import { useMeasuredWidth } from './common';
 import { indexAt, seriesLayout } from './seriesLayout';
@@ -30,13 +30,27 @@ interface NetWorthChartProps {
   // What a gap says, and the hint before anything is touched.
   gapText?: string;
   hint?: string;
+  // The line colour and what the chart is (accessibility); default: net worth in emerald.
+  color?: ColorToken;
+  fill?: ColorToken;
+  title?: string;
 }
 
 const dayLabel = (date: string, short: boolean) => formatDateAr(date, { year: !short });
 
 // The hero's daily line (daily snapshots and today only). Gaps stay gaps. Touch or drag to read a day: a day without
 // a record says so instead of showing a number.
-export function NetWorthChart({ points, currency, labelOf = dayLabel, tag, gapText = 'مفيش تسجيل اليوم ده', hint = 'دوس أو اسحب على الرسم عشان تشوف يوم معيّن.' }: NetWorthChartProps) {
+export function NetWorthChart({
+  points,
+  currency,
+  labelOf = dayLabel,
+  tag,
+  gapText = 'مفيش تسجيل اليوم ده',
+  hint = 'دوس أو اسحب على الرسم عشان تشوف يوم معيّن.',
+  color = 'primary',
+  fill = 'primarySoft',
+  title = 'صافي الثروة',
+}: NetWorthChartProps) {
   const [width, onLayout] = useMeasuredWidth();
   const [selected, setSelected] = useState<number | null>(null);
   const layout = seriesLayout(points, width, HEIGHT);
@@ -54,7 +68,7 @@ export function NetWorthChart({ points, currency, labelOf = dayLabel, tag, gapTe
       <View
         onLayout={onLayout}
         style={styles.chart}
-        accessibilityLabel={`صافي الثروة: ${recorded} نقطة متسجّلة من ${points.length}`}
+        accessibilityLabel={`${title}: ${recorded} نقطة متسجّلة من ${points.length}`}
         onStartShouldSetResponder={() => true}
         onMoveShouldSetResponder={() => true}
         onResponderGrant={(e) => pick(e.nativeEvent.locationX)}
@@ -62,13 +76,13 @@ export function NetWorthChart({ points, currency, labelOf = dayLabel, tag, gapTe
         {width > 0 && (
           <Svg width={width} height={HEIGHT} pointerEvents="none">
             {layout.areas.map((d, i) => (
-              <Path key={`a${i}`} d={d} fill={colors.primarySoft} />
+              <Path key={`a${i}`} d={d} fill={colors[fill]} />
             ))}
             {layout.lines.map((d, i) => (
-              <Path key={`l${i}`} d={d} stroke={colors.primary} strokeWidth={2} fill="none" />
+              <Path key={`l${i}`} d={d} stroke={colors[color]} strokeWidth={2} fill="none" />
             ))}
             {layout.dots.map((p, i) => (
-              <Circle key={`d${i}`} cx={p.x} cy={p.y} r={3} fill={colors.primary} />
+              <Circle key={`d${i}`} cx={p.x} cy={p.y} r={3} fill={colors[color]} />
             ))}
             {selected !== null && layout.xs[selected] !== undefined && (
               <Line x1={layout.xs[selected]} x2={layout.xs[selected]} y1={0} y2={HEIGHT} stroke={colors.borderStrong} strokeWidth={1} />

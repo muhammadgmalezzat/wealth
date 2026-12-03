@@ -5,7 +5,7 @@ two changes from the proposal, both requested at approval: the history lives und
 inside the ledger value (§16), and its records are compact (interned ids, tuples, "same as the previous record"
 sections). Decisions D1–D13 are approved as recommended, D1 with a manual cycle-start override (a preference only), and
 D14 was added (§B). **Phase 1a is released; Phase 1b (the engine) is approved; Phase 2 (Overview tab + Compare screen) is built**
-(§15b), Phase 2b (Overview charts) is built (§15c), and Phase 3 («الإنفاق» redesign) is built (§15d). Phases 4 onward are not built. Decision 3 (as approved): the flat threshold only sets the arrow and colour
+(§15b), Phase 2b (Overview charts) is built (§15c), Phase 3 («الإنفاق» redesign) is built (§15d), and Phase 4 («الثروة») is built on branch `analytics-wealth` (§15e). Phases 5 onward are not built. Decision 3 (as approved): the flat threshold only sets the arrow and colour
 («مستقر»); the absolute change is always shown with its real value. All numbers in this document are made up.
 
 Branch: `analytics` (created by the owner from `main` at `4525885`, the goals-upgrade merge; working tree clean). No
@@ -642,6 +642,25 @@ Overview a share can differ by 0.1 point from Phase 2b); trend weekly beyond 92 
 amber); a chosen period A applies to the whole tab's changes; the monthly view shows at most 24 months up to the
 period's end; time left → right everywhere.
 
+## 15e. Phase 4 as built («الثروة», branch `analytics-wealth`)
+
+Code: `store/wealth.ts` (`wealthView`), `components/analytics/{WealthSection.tsx,wealthUi.ts}`, `seriesLayout.stackedLayout`.
+Tests: `tests/wealth.test.ts`. No schema change, no data version bump. Choices made while building (for review):
+
+| Choice | As built |
+|---|---|
+| Period | current figures are **today's** whatever the period (stated on screen); the period drives only gold value over time and composition over time |
+| Asset classes | account type (`bank` · `cash` · `wallet`), `gold`, `currencyHoldings`; only accounts above zero are in a class; accounts below zero are subtracted apart («حسابات بالسالب»), so every donut slice is a real positive amount |
+| Share base | composition and account shares are of **everything owned** (grossAssets); currency shares are of **net worth**; both by largest remainder = 1000 tenths |
+| Gold in currency exposure | its own row (in grams), not inside EGP: it is priced in EGP but its value follows the gold price |
+| Currency shares | only when net worth > 0 and no currency is negative (a liability larger than the holdings in it); otherwise no shares, with the reason |
+| Reserved / free | the Overview's own figures (`pointValues(today)`), so the two tabs agree; in multi-currency data reserved + free can differ from liquid by rounding (each side is rounded per item) |
+| «Cost recorded» | `purchaseCost.amount > 0` (the add-asset form stores an empty cost as 0); average cost per gram per karat and overall; difference labelled «مش محقق» |
+| Concentration | neutral line when the largest class or account ≥ 50 % (`CONCENTRATION_NOTE_TENTHS`) and there are at least two items; internal trigger only, never shown as a rule |
+| Over-time charts | from 2 recorded days; a day with a negative layer is not stacked (no clamping); D3 days counted and labelled; liabilities outside the stack |
+| Moved sections | `RunwaySection` unchanged; the money map's by-country part as `LocationSection`; its liquid-by-currency and gold-by-karat parts replaced by «العملات» / «الذهب» (same natives, values, grams); **one number change**: an uncosted holding no longer shows cost 0 and gain = value |
+| Funds | `FundsSection` stays on «الإنفاق» until Phase 5 («الأهداف») |
+
 ## 16. Data schema and migration (data v10) — as built in Phase 1a
 
 The proposal kept the history inside the ledger value. At approval it was moved to its **own AsyncStorage key**, and
@@ -851,7 +870,7 @@ The full existing suite (`npm run test:logic`), `npx tsc --noEmit` and `npx expo
 | **1b** ✅ built | Periods (all presets + pay cycle), coverage, `history.ts` (incl. valuation), `comparison.ts`, `memo.ts`; the ledger index / downsampling of §18 left for Phase 2 if profiling needs them; tests 1–14, 17–20, 22 | 1a merged; D1, D5, D10 | no UI change (engine only) |
 | **2** ✅ built | Section chips, period pill + sheet, Overview (hero, 6 cards, receivables line), existing sections moved under chips, /compare Mode A, Mode B limited to recorded dates, persisted preset (D6) | 1b | OTA |
 | **3** ✅ built | Spending tab: footprint bar, ranked bars, «من صندوق» split, one-time / recurring split, by account / currency, category comparison sheet, drill-down filters | 1b (parallel to 2 after its header work) | OTA |
-| 4 | Wealth: historical net worth (daily line once ≥ 14 days are recorded), allocation donut, currency exposure, liquid vs non-liquid, gold analytics (weight by karat, cost, unrealised P&L, share), constant-rate view | 1a history accumulating | later |
+| **4** ✅ built | Wealth: historical net worth (daily line once ≥ 14 days are recorded), allocation donut, currency exposure, liquid vs non-liquid, gold analytics (weight by karat, cost, unrealised P&L, share), constant-rate view | 1a history accumulating | later |
 | 5 | Goals & intelligence: fund analytics (contributions, spending, releases per period; goal progress over time from snapshots), transparent individual health indicators (savings rate, emergency coverage = free money ÷ average essentials, liquidity), insights rewritten on the comparison engine, monthly report (extending `review.ts`), fixed vs variable (D9) | 1b, 2, 3 | later |
 | 6 | Polish: glass refinement, accessibility (labels, contrast tested like `dark theme contrast`), chart tooltips / drag-inspect, performance on a physical Android device, full regression, docs | all | later |
 | P7 | **App-wide MSA copy pass** (approved as a separate post-MVP phase, D7) and digit unification (D8) | MVP done | separate |

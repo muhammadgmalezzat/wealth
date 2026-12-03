@@ -6,6 +6,36 @@ history up to `ad66d8c`; "Unreleased" covers work not committed yet.
 
 ---
 
+## Unreleased — 2026-12-03 · branch `analytics-wealth` · 1.2.0 (OTA) · data v10 (no migration) — the «الثروة» tab (analytics Phase 4)
+
+Not released. Branched from `analytics` (6a2d3ed), which is not merged into `main` yet.
+
+*For users*
+- قسم جديد في التحليلات: **الثروة**. فيه: ثروتك متقسّمة إزاي (دايرة بالحسابات البنكية والكاش والمحافظ والذهب والعملات،
+  وتحتها الحساب لحد صافي الثروة)، سيولة ولا أصول (وجوه السيولة المحجوز والحر)، العملات (كل عملة بمبلغها وقيمتها ونسبتها
+  وسعر الصرف)، الحسابات مترتبة، الذهب (الوزن بكل عيار، القيمة، التكلفة والفرق للذهب اللي متسجلة تكلفته بس، ونسبته من
+  ثروتك)، ورسومات لقيمة الذهب ولتكوين ثروتك يوم بيوم من السجل اليومي.
+- «فلوسك تكفي لحد إمتى» و«خريطة فلوسك» (حسب البلد) اتنقلوا من «الإنفاق» لـ«الثروة» بنفس أرقامهم.
+- ذهب من غير تكلفة متسجلة مبقاش بيبان كأنه كله مكسب: مكتوب عليه «التكلفة مش متسجلة».
+- A new Analytics section, **Wealth**: today's composition (with the reconciliation down to net worth), liquid vs
+  non-liquid and reserved vs free, currency exposure with rates, ranked accounts, gold analytics (cost only where
+  recorded), and gold value / composition over time from the daily history. Runway and the by-country money map moved
+  here unchanged.
+
+*Technical*
+- New `store/wealth.ts` (`wealthView`, `hasRecordedCost`, `CONCENTRATION_NOTE_TENTHS`), `components/analytics/
+  {WealthSection.tsx,wealthUi.ts}`; `seriesLayout.ts` gains `stackedLayout`; `NetWorthChart` gains optional `color`,
+  `fill`, `title`; `MoneySections.MoneyMapSection` replaced by `LocationSection` (by country only).
+- Composition only, no new formula: live selectors per item (INV-7), history from `netWorthDailySeries`. Net worth =
+  the Overview's, gold value = the Assets screen's, shares = 1000 tenths (tested in EGP, SAR, USD).
+- One intended number change against the old money map: gold without a recorded cost (`purchaseCost.amount` 0) no
+  longer contributes a cost of 0 and a gain equal to its value; its cost and difference are «مش متسجلة».
+- No schema change, no data version bump.
+- Tests: `tests/wealth.test.ts` (39); 736 pass; `tsc`, `expo lint` and `check:release` clean. Not yet checked in a
+  browser or on a device.
+
+---
+
 ## Unreleased — 2026-11-26 · branch `analytics` · 1.2.0 (OTA) · data v10 (no migration) — the «الإنفاق» tab redesigned (analytics Phase 3)
 
 Not released.

@@ -123,9 +123,11 @@ components/
   assets/HoldingSheet       Holding details (value, cost, value difference, linked fund) + delete
   assets/assetsUi.ts        Pure: LOCATION_LABELS, ACCOUNT_TYPE_ICONS, holdingTitle, signedDifference, groupAccounts
   categories/CategorySheet  Add / edit / archive / restore / delete a category
-  analytics/                Analytics tab: analyticsUi.ts (pure helpers), sankeyLayout.ts (d3-sankey geometry),
-                            SankeyChart, TrendSection, BreakdownSection, NetWorthSection, MoneySections
-                            (money map · runway · funds · insights), AnalyticsControls, common.tsx
+  analytics/                Analytics tab: OverviewSection, SpendingSection, WealthSection (Phase 4), CashflowBars,
+                            SpendingFootprintCard, Sparkline, NetWorthChart, PeriodSheet, CompareRow, MoneySections
+                            (by country · runway · funds · insights), common.tsx; pure: analyticsUi.ts, overviewUi.ts,
+                            spendingUi.ts, wealthUi.ts, seriesLayout.ts (line / bars / donut / stacked geometry),
+                            sankeyLayout.ts, categoryIcons.ts
   dashboard/                SafeToSpendCard, MonthlySnapshot, RecurringCard (جاي قريب),
                             NetWorthCard (+ change vs last month), NextActionsCard,
                             homeInsights.ts (pure Home logic)
@@ -678,6 +680,51 @@ Exchange rates and gold prices come from free, key-less APIs called straight fro
 - `netWorthChange(state, now)`: live net worth − last month's snapshot (`pct` = change ÷
   |start|, null from 0); null without the snapshot.
 
+### «الثروة» tab (Phase 4: `store/wealth.ts`, `components/analytics/{WealthSection.tsx,wealthUi.ts}`, `seriesLayout.stackedLayout`)
+
+- **Third section chip «الثروة»** on the shared pill, sheet and currency segment (no extra controls). Today's figures
+  (composition, liquidity, currencies, accounts, gold) are **as of today whatever the period**; the period drives only
+  the two charts over time. The screen says so at the top.
+- **`wealthView(state, { period, currency, now, dailyStore })`** (pure, memoized on the ledger arrays, settings,
+  receivables, categories and the daily store; key = range + currency + today). No new formulas: every current item is
+  valued once with the live selectors (`accountValue`, `holdingValue`, `liabilityRemaining` converted at today's rates),
+  rounded to the reporting currency before summing (INV-7).
+  - `composition`: classes `bank / cash / wallet` (account type, accounts **above zero**), `gold`, `currencyHoldings`
+    (positive only, largest first, shares by largest remainder = 1000 tenths of `grossAssets`); `overdrawn` (accounts
+    below zero, subtracted apart, never a slice); `totalAssets` = the Assets hero; `liabilities` **null when none are
+    recorded** (shown «مش متسجّلة», never 0); `netWorth` = the Overview's net worth today.
+  - `liquidity`: liquid (accounts, signed) vs non-liquid (holdings) with a share when both ≥ 0; reserved and free money
+    are the Overview's own figures (`pointValues(today)`), so the tabs agree; free money below zero is said.
+  - `exposure`: per currency the net native amount (accounts + currency holdings − liabilities, with its parts) and its
+    value; **gold is its own row** (priced in EGP, but it moves with the gold price); shares of net worth only when net
+    worth > 0 and no row is negative (otherwise none, with the reason); the rate of one unit in the reporting currency
+    and `settings.rates.updatedAt` for freshness. The rows add up to net worth exactly.
+  - `accounts`: accounts above zero ranked by value with their share of everything owned (largest remainder over every
+    positive asset item, so accounts and holdings are on one scale), accounts below zero apart, empty ones counted.
+  - `concentration`: a neutral line when the largest class or account holds ≥ `CONCENTRATION_NOTE_TENTHS` (500 = 50 %)
+    and there are at least two items. Only the trigger; the copy states the share, never a rule or advice.
+  - `gold`: grams (total, per karat), value, today's price per gram per karat (in the reporting currency), and cost
+    **only for holdings with a recorded cost** (`hasRecordedCost`: `purchaseCost.amount > 0`; the add-asset form stores
+    an empty cost as 0): cost (at each purchase's rates, `holdingCost`), average cost per gram, value, difference;
+    uncosted grams are stated («التكلفة مش متسجلة»), never priced. Share of net worth (null when net worth ≤ 0). No
+    realised gain/loss: there is no gold sale transaction, and the screen says so. Price freshness:
+    `goldPriceUpdatedAt`, auto/manual, local premium.
+  - `history`: `netWorthDailySeries` over the period (to capped at today): liquid, gold, currency holdings,
+    liabilities and net worth per day from the daily snapshots and today (live); other days are null (gaps). `stack` =
+    the three asset layers, or null on a gap or a day with a negative layer (never clamped). D3 days keep
+    `ledgerDiverged` («اتعدّل بعد التسجيل»).
+  - `runway` and `byLocation`: the old `runway` / `moneyMap().byLocation`, unchanged.
+- **Moved from «الإنفاق»:** «فلوسك تكفي لحد إمتى» (`RunwaySection`, unchanged) and the money map's by-country part
+  (`LocationSection`). The money map's liquid-by-currency rows became «العملات» (same native amounts and values) and its
+  gold-by-karat rows became «الذهب» (same grams and values). **One intended difference:** a holding without a recorded
+  cost no longer shows a cost of 0 and its whole value as a gain; its cost and difference are «مش متسجلة». «الإنفاق»
+  keeps «ملاحظات» and «الصناديق» (the funds go to «الأهداف» in Phase 5).
+- **Charts:** the composition donut (`donutSlices`, tap a slice), two-part split bars, ranked bars, gold value over
+  time (`NetWorthChart` with the new `color` / `fill` / `title` props, from 2 recorded days), and the stacked «ثروتك
+  عبر الوقت» (`stackedLayout`: scale from 0, one area per run of stackable days, a lone day as a thin bar, nothing in
+  gaps, straight segments, time left → right). All `react-native-svg`; no new dependency.
+- Not in this phase: the attribution waterfall, investments, any schema change (no data version bump).
+
 ### «الإنفاق» tab (Phase 3: `store/spending.ts`, `store/shares.ts`, `components/analytics/SpendingSection.tsx`, `spendingUi.ts`)
 
 - **One period system:** the old controls are gone; both chips share the pill, the sheet (D6 remembered preset), the
@@ -695,8 +742,8 @@ Exchange rates and gold prices come from free, key-less APIs called straight fro
   amount, share and change; the ranked list with icon, bar, amount, share and change; taps open the category's
   transactions), «المصروف يوم بيوم» (`singleBars` with a dashed average line, tap for a day), «قارن بند» (a category
   across A and B, `compareCategory`), «اتصرف من فين» (by account / currency), «اتدفع منين» (funds vs free, one-time).
-  Then the sections kept from the old tab — «ملاحظات», «خريطة فلوسك», «فلوسك تكفي لحد إمتى», «الصناديق» — on
-  `legacyPeriodOf(period)` (the old preset for this month / 3 / 6 / 12 months / since start, a custom range otherwise),
+  Then the sections kept from the old tab — «ملاحظات», «الصناديق» (and, until Phase 4 moved them to «الثروة»,
+  «خريطة فلوسك» and «فلوسك تكفي لحد إمتى») — on `legacyPeriodOf(period)` (the old preset for this month / 3 / 6 / 12 months / since start, a custom range otherwise),
   so their numbers are exactly the old ones.
 - **Removed** (replaced): `AnalyticsControls`, `SankeyChart` (→ the donut), `TrendSection` (→ «التدفق الشهري» on the
   Overview), `BreakdownSection` (→ the ranked list), `NetWorthSection` (→ the hero's «شهري» view). The pure helpers
@@ -1754,7 +1801,7 @@ File (`wealth-backup-YYYY-MM-DD.json`):
 
 ## 14. Testing
 
-`npm run test:logic` → `tsx --test tests/logic.test.ts tests/dailySnapshots.test.ts tests/analyticsEngine.test.ts tests/overview.test.ts tests/charts.test.ts tests/spending.test.ts` (697 tests on 2026-11-26, ~20 s; the encrypted round
+`npm run test:logic` → `tsx --test tests/logic.test.ts tests/dailySnapshots.test.ts tests/analyticsEngine.test.ts tests/overview.test.ts tests/charts.test.ts tests/spending.test.ts tests/wealth.test.ts` (736 tests on 2026-12-03, ~20 s; the encrypted round
 trip uses the real 200k-iteration KDF). Suites: migrations (v0–v7), net worth, funds, unassigned,
 month summary, transfers, validation, one fund per holding, set current balance, editFund,
 parseAmount, transaction lists, editing transactions, day labels, allocation/cover/sinking,
@@ -1782,6 +1829,8 @@ rate changes, Sankey balance / top-5 / drill totals, trend, breakdown with previ
 series by location and estimated points, money map, runway, fund projections, every insight trigger and the
 limit of 5, drill params), snapshot breakdowns, and the Analytics UI helpers (compact numbers, axis, phrases,
 stacked fallback, Sankey layout), and dark theme contrast (text, emerald, gold, warning, danger and chart colours on every ground; dark-on-emerald for primary buttons).
+
+Wealth suites (Phase 4, `tests/wealth.test.ts`, 39 tests): in EGP, SAR and USD the composition's net worth = the Overview's net worth = `netWorth`, total assets = the Assets hero, the exposure rows add up to net worth; gold value = Σ `holdingValue` (the Assets screen) = the money map's, per-karat grams and values equal the old rows; liquid / reserved / free equal the Overview, reserved + free = liquid; shares = 1000 tenths (classes, exposure, liquid split, accounts + holdings) and none (never NaN) when net worth ≤ 0 or a currency is negative; liabilities null when untracked, a real 0 when paid off; receivables apart and changing nothing; reservations never add to assets (INV-A4); an overdraft subtracted apart; class and ranking order; concentration only from the threshold with two items, neutral text; native amounts unchanged by the reporting currency (INV-A2); gold cost only where recorded (partial and none), share of net worth; history gaps null, today live = the composition, no record → only today, a negative layer not stacked; runway and by-country equal the old selectors; read-only on a deep-frozen state (INV-A1); stacked geometry (gaps, lone bar, zero floor, no NaN); copy. Not yet walked through in a browser or on a device (see the Phase 4 notes in CHANGELOG).
 
 Spending suites (Phase 3, `tests/spending.test.ts`): the kept sections get exactly the old period; for every preset × three currencies × the one-time toggle the total, every category, one-time and income equal the old functions; every breakdown (days, accounts, currencies, sources, categories) adds up to the card; the documented future-dated difference; shares = 1000 tenths, the donut is the footprint, the same % on both tabs; largest remainder; the daily / weekly trend and its average; A vs B incl. a chosen A; the one-time toggle; the monthly view equals the old net worth points with gaps; donut and bar geometry; copy. A web walkthrough (production export, the synthetic test world) checked the tab and the monthly view.
 

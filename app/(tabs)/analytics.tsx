@@ -3,10 +3,11 @@ import { useMemo, useState } from 'react';
 import { StyleSheet, Switch, View } from 'react-native';
 
 import { currencyOptions } from '@/components/analytics/analyticsUi';
-import { FundsSection, InsightsSection, MoneyMapSection, RunwaySection } from '@/components/analytics/MoneySections';
+import { FundsSection, InsightsSection } from '@/components/analytics/MoneySections';
 import { OverviewSection, type OverviewCardId } from '@/components/analytics/OverviewSection';
 import { PeriodPill, PeriodSheet, type PeriodChoice } from '@/components/analytics/PeriodSheet';
 import { SpendingSection } from '@/components/analytics/SpendingSection';
+import { WealthSection } from '@/components/analytics/WealthSection';
 import { AppText } from '@/components/ui/AppText';
 import { Chip, ChipRow } from '@/components/ui/Chip';
 import { LoadingView } from '@/components/ui/LoadingView';
@@ -22,23 +23,26 @@ import { preferredPreset, previousAnalyticsPeriod, resolvePeriodChoice } from '@
 import { currencyList } from '@/store/selectors';
 import { legacyPeriodOf, spendingView } from '@/store/spending';
 import { useDailySnapshots } from '@/store/useDailySnapshots';
+import { wealthView } from '@/store/wealth';
 import { useFinanceStore } from '@/store/useFinanceStore';
 import { toDateKey } from '@/utils/dates';
 import { timeAgoPhrase } from '@/utils/formatters';
 import { priceSourceOf } from '@/utils/prices/fetchPrices';
 import { runAction } from '@/utils/runAction';
 
-type Section = 'overview' | 'spending';
+type Section = 'overview' | 'spending' | 'wealth';
 
 const SECTIONS: { label: string; value: Section }[] = [
   { label: 'نظرة عامة', value: 'overview' },
   { label: 'الإنفاق', value: 'spending' },
+  { label: 'الثروة', value: 'wealth' },
 ];
 
-// "التحليلات": section chips on top, ONE period system for both (the pill + sheet of the Phase 1b periods; the preset is
+// "التحليلات": section chips on top, ONE period system for all (the pill + sheet of the Phase 1b periods; the preset is
 // remembered, D6), one currency switch. «نظرة عامة» = store/overview.ts; «الإنفاق» = store/spending.ts, then the sections
-// kept from the old tab (money map, runway, funds, notes) on the old-screen period of the same dates (legacyPeriodOf),
-// so their numbers don't change. Every number comes from pure selectors.
+// kept from the old tab (funds, notes) on the old-screen period of the same dates (legacyPeriodOf), so their numbers
+// don't change; «الثروة» = store/wealth.ts (today's position + the period's daily history; the money map's by-country
+// part and the runway moved there, same selectors). Every number comes from pure selectors.
 export default function AnalyticsScreen() {
   const state = useFinanceStore();
   const dailyStore = useDailySnapshots((s) => s.store);
@@ -57,6 +61,7 @@ export default function AnalyticsScreen() {
     const now = new Date();
     const period = resolvePeriodChoice(state, choice, now);
     if (section === 'overview') return { period, overview: overview(state, { period, alignment: choice.alignment, currency, now, dailyStore }) };
+    if (section === 'wealth') return { period, wealth: wealthView(state, { period, currency, now, dailyStore }) };
     const periodA = choiceA ? resolvePeriodChoice(state, choiceA, now) : previousAnalyticsPeriod(state, period);
     return {
       period,
@@ -112,7 +117,7 @@ export default function AnalyticsScreen() {
         <ChipRow>
           <Chip label="قارن وضعك المالي ⇄" onPress={() => router.push('/compare')} />
         </ChipRow>
-      ) : (
+      ) : section === 'spending' ? (
         <View style={styles.switchRow}>
           <AppText variant="caption" style={styles.flex}>
             اشمل المصاريف اللي لمرة واحدة
@@ -125,7 +130,7 @@ export default function AnalyticsScreen() {
             accessibilityLabel="اشمل المصاريف اللي لمرة واحدة"
           />
         </View>
-      )}
+      ) : null}
     </View>
   );
   const sheets = (
@@ -185,14 +190,30 @@ export default function AnalyticsScreen() {
     );
   }
 
+  if (computed.wealth) {
+    return (
+      <Screen scroll header={header} contentStyle={styles.content}>
+        <WealthSection
+          view={computed.wealth}
+          period={period}
+          currency={currency}
+          priceSource={priceSourceOf(state.settings)}
+          accountName={(id) => state.accounts.find((a) => a.id === id)?.name ?? '—'}
+          currencyName={currencyNameAr}
+          onOpenAssets={() => router.push('/assets')}
+        />
+        {sheets}
+      </Screen>
+    );
+  }
+
   // --- «الإنفاق» -----------------------------------------------------------------------------------------------------
   const view = computed.spending!;
   const measured = view.comparison.current.measured;
-  // The sections kept from the old tab, on the old-screen period of the same dates (their numbers are unchanged).
+  // The sections kept from the old tab, on the old-screen period of the same dates (their numbers are unchanged). The
+  // money map (by country) and the runway moved to «الثروة» (Phase 4).
   const now = new Date();
   const legacy: analytics.AnalyticsQuery = { period: legacyPeriodOf(period), currency, includeOneTime };
-  const map = analytics.moneyMap(state, currency);
-  const runway = analytics.runway(state, currency, now);
   const funds = analytics.fundsProjection(state, now);
   const insights = analytics.insights(state, legacy, now);
   const onInsightPress = ({ target }: analytics.Insight) => {
@@ -223,14 +244,6 @@ export default function AnalyticsScreen() {
       <View>
         <SectionHeader title="ملاحظات" />
         <InsightsSection insights={insights} onPress={onInsightPress} />
-      </View>
-      <View>
-        <SectionHeader title="خريطة فلوسك" />
-        <MoneyMapSection map={map} currency={currency} />
-      </View>
-      <View>
-        <SectionHeader title="فلوسك تكفي لحد إمتى" />
-        <RunwaySection runway={runway} currency={currency} />
       </View>
       <View>
         <SectionHeader title="الصناديق" />

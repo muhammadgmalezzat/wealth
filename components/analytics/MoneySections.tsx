@@ -20,68 +20,23 @@ import { compactNumber, projectionPhrase, runwayPhrase } from './analyticsUi';
 import { EmptyNote, NOT_ENOUGH_DATA } from './common';
 
 
-// Where the money is now: liquid by currency (native + value), by country, and gold by karat.
-// These are current valuations, so they use today's rates.
-export function MoneyMapSection({ map, currency }: { map: MoneyMap; currency: DisplayCurrency }) {
+// «حسب البلد» (moved from «الإنفاق»'s «خريطة فلوسك» to «الثروة», Phase 4): cash, gold and currency holdings per
+// country, from moneyMap's byLocation (the same numbers as before). Its liquid-by-currency and gold-by-karat parts are
+// now «العملات» and «الذهب» on «الثروة» (store/wealth.ts, the same values). Current valuations, today's rates.
+export function LocationSection({ rows, currency }: { rows: MoneyMap['byLocation']; currency: DisplayCurrency }) {
+  if (rows.length === 0) return <EmptyNote>لسه مفيش أصول متسجّلة.</EmptyNote>;
   return (
-    <View style={styles.wrap}>
-      <ListGroup>
-        {map.liquid.map((row) => (
-          <ListRow
-            key={row.currency}
-            title={`سيولة · ${currencyNameAr(row.currency)}`}
-            subtitle={row.currency === currency ? undefined : `≈ ${formatMoney(row.value, currency)}`}
-            subtitleLines={1}
-            trailing={<Money amount={row.native} currency={row.currency} size="row" align="left" />}
-          />
-        ))}
+    <ListGroup>
+      {rows.map((l) => (
         <ListRow
-          title="إجمالي السيولة"
-          trailing={<Money amount={map.liquidTotal} currency={currency} size="row" tone="muted" align="left" />}
+          key={l.location}
+          title={countryName(l.location)}
+          subtitle={`كاش ${compactNumber(l.cash)} · ذهب ${compactNumber(l.gold)} · عملات ${compactNumber(l.currencies)}`}
+          subtitleLines={1}
+          trailing={<Money amount={l.total} currency={currency} size="row" align="left" />}
         />
-      </ListGroup>
-
-      <ListGroup>
-        {map.byLocation.map((l) => (
-          <ListRow
-            key={l.location}
-            title={countryName(l.location)}
-            subtitle={`كاش ${compactNumber(l.cash)} · ذهب ${compactNumber(l.gold)} · عملات ${compactNumber(l.currencies)}`}
-            subtitleLines={1}
-            trailing={<Money amount={l.total} currency={currency} size="row" align="left" />}
-          />
-        ))}
-      </ListGroup>
-
-      {map.gold.rows.length > 0 && (
-        <>
-          <MetricGroup
-            metrics={[
-              { label: 'ذهب (جم)', value: <AppText variant="moneyRow" align="center">{map.gold.grams}</AppText>, tone: 'gold' },
-              { label: 'القيمة', value: <Money amount={map.gold.value} currency={currency} size="row" align="center" />, tone: 'gold' },
-              {
-                label: 'فرق القيمة',
-                value: <Money amount={map.gold.pnl} currency={currency} size="row" align="center" showSign tone={map.gold.pnl >= 0 ? 'positive' : 'default'} />,
-                tone: 'gold',
-              },
-            ]}
-          />
-          <ListGroup>
-            {map.gold.rows.map((r) => (
-              <ListRow
-                key={r.karat}
-                title={`عيار ${r.karat}`}
-                subtitle={`${r.grams} جم · تكلفة ${formatMoney(r.cost, currency)} · فرق ${formatMoney(r.pnl, currency, true)}`}
-                subtitleLines={2}
-                icon="diamond"
-                iconTone="gold"
-                trailing={<Money amount={r.value} currency={currency} size="row" align="left" />}
-              />
-            ))}
-          </ListGroup>
-        </>
-      )}
-    </View>
+      ))}
+    </ListGroup>
   );
 }
 

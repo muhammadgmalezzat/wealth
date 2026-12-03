@@ -200,6 +200,66 @@ export function sliceAt(x: number, y: number, cx: number, cy: number, outer: num
   return index >= 0 ? index : null;
 }
 
+// --- Stacked areas (wealth composition over time) ---------------------------------------------------------------------
+
+export interface StackedLayout {
+  // Per layer (bottom first): one closed area per run of consecutive stackable days.
+  areas: string[][];
+  // Days alone between two gaps: a thin bar per layer (an area of one day has no width).
+  lone: { x: number; w: number; segments: { y: number; h: number }[] }[];
+  xs: number[];
+  // The y of each day's top (null in gaps), for the inspect marker.
+  tops: (number | null)[];
+  max: number;
+  hasValues: boolean;
+}
+
+// Stacked areas of non-negative layers per day; a day that is null (no record, or a layer that can't be stacked) is a
+// GAP: nothing is drawn, nothing interpolated. The scale starts at 0 (a stack has a real floor). Time runs left to
+// right; straight segments only.
+export function stackedLayout(days: readonly (readonly number[] | null)[], width: number, height: number, pad = 6): StackedLayout {
+  const valid = (d: readonly number[] | null): d is readonly number[] => d !== null && d.every((v) => Number.isFinite(v) && v >= 0);
+  const totals = days.map((d) => (valid(d) ? d.reduce((a, b) => a + b, 0) : null));
+  const max = Math.max(0, ...totals.filter((t): t is number => t !== null));
+  const layerCount = days.find(valid)?.length ?? 0;
+  const empty: StackedLayout = { areas: [], lone: [], xs: [], tops: days.map(() => null), max: 0, hasValues: false };
+  if (layerCount === 0 || !(max > 0) || width <= 0 || height <= 0) return empty;
+  const n = days.length;
+  const xs = days.map((_, i) => (n === 1 ? width / 2 : pad + ((width - 2 * pad) * i) / (n - 1)));
+  const y = (v: number) => pad + (height - 2 * pad) * (1 - v / max);
+  // cum[i][k] = sum of layers 0..k-1 (cum[i][0] = 0).
+  const cum = days.map((d) => {
+    if (!valid(d)) return null;
+    const out = [0];
+    for (const v of d) out.push(out[out.length - 1] + v);
+    return out;
+  });
+  const areas: string[][] = Array.from({ length: layerCount }, () => []);
+  const lone: StackedLayout['lone'] = [];
+  const barW = Math.max(2, Math.min(6, n > 1 ? (width - 2 * pad) / (n - 1) : 6));
+  let run: number[] = [];
+  const pt = (i: number, v: number) => `${xs[i].toFixed(1)} ${y(v).toFixed(1)}`;
+  const flush = () => {
+    if (run.length === 1) {
+      const c = cum[run[0]]!;
+      lone.push({ x: xs[run[0]] - barW / 2, w: barW, segments: Array.from({ length: layerCount }, (_, k) => ({ y: y(c[k + 1]), h: y(c[k]) - y(c[k + 1]) })) });
+    } else if (run.length > 1) {
+      for (let k = 0; k < layerCount; k++) {
+        const upper = run.map((i, j) => `${j === 0 ? 'M' : 'L'}${pt(i, cum[i]![k + 1])}`).join(' ');
+        const lower = [...run].reverse().map((i) => `L${pt(i, cum[i]![k])}`).join(' ');
+        areas[k].push(`${upper} ${lower} Z`);
+      }
+    }
+    run = [];
+  };
+  days.forEach((_, i) => {
+    if (cum[i] === null) flush();
+    else run.push(i);
+  });
+  flush();
+  return { areas, lone, xs, tops: totals.map((t) => (t === null ? null : y(t))), max, hasValues: true };
+}
+
 // --- Single-series bars with a reference line ---------------------------------------------------------------------------
 
 export interface SingleBars {
