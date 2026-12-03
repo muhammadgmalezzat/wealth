@@ -5,7 +5,7 @@ two changes from the proposal, both requested at approval: the history lives und
 inside the ledger value (§16), and its records are compact (interned ids, tuples, "same as the previous record"
 sections). Decisions D1–D13 are approved as recommended, D1 with a manual cycle-start override (a preference only), and
 D14 was added (§B). **Phase 1a is released; Phase 1b (the engine) is approved; Phase 2 (Overview tab + Compare screen) is built**
-(§15b), Phase 2b (Overview charts) is built (§15c), Phase 3 («الإنفاق» redesign) is built (§15d), Phase 4 («الثروة») is built on branch `analytics-wealth` (§15e), and Phase 5a («الأهداف») is built on branch `analytics-goals` (§15f). Phase 5b (health indicators, insights) onward is not built. Decision 3 (as approved): the flat threshold only sets the arrow and colour
+(§15b), Phase 2b (Overview charts) is built (§15c), Phase 3 («الإنفاق» redesign) is built (§15d), Phase 4 («الثروة») is built on branch `analytics-wealth` (§15e), Phase 5a («الأهداف») is built on branch `analytics-goals` (§15f), and Phase 5b (health indicators, insights) is built on branch `analytics-insights` (§15g). Phase 6 onward is not built. Decision 3 (as approved): the flat threshold only sets the arrow and colour
 («مستقر»); the absolute change is always shown with its real value. All numbers in this document are made up.
 
 Branch: `analytics` (created by the owner from `main` at `4525885`, the goals-upgrade merge; working tree clean). No
@@ -678,6 +678,22 @@ No schema change, no data version bump. Choices made while building (for review)
 | Trend | contributions only (gross, as «اتحوّش»); required = today's `fundRequiredMonthly` as a dashed reference line («المطلوب في الشهر من دلوقتي»), never a reconstructed past requirement |
 | Moved section | `FundsSection` → the cards (same numbers, same projected / completed wording); the stalled text now says why |
 
+## 15g. Phase 5b as built (indicators and insights, branch `analytics-insights`)
+
+Code: `store/health.ts`, `store/insights.ts`, `components/analytics/{HealthSection,InsightList}.tsx`, `healthUi.ts`,
+`insightsUi.ts`, `app/insights.tsx`. Tests: `tests/insights.test.ts`. Formulas, rules and thresholds: TECHNICAL «Health
+indicators and insights». Choices made while building (for review):
+
+| Choice | As built |
+|---|---|
+| Where | indicators: a fifth chip «المؤشرات» with the runway under them; insights: top 3 under the Overview, all on `/insights` |
+| Emergency fund | identified by `type: 'emergency'` (already in the data; the NBA uses it); no fund → the indicator is hidden with its reason |
+| Essential classification | the categories' bucket («أساسيات») is used and labelled «حسب تصنيف الفئات»; a deleted category counts as essentials (existing rule) |
+| Average monthly expenses | complete months only (ended, fully tracked), last 3, one-time expenses left out |
+| Changes | neutral tone always; unavailable (with the reason) where the past value isn't recorded (emergency, goal progress, liquidity without a record at the previous end) |
+| Thresholds | triggers only, exported constants; reused from the old insights (20 % / 5 %, 5 points, 10 %), the NBA (emergency < 1 month) and Phase 4 (concentration 50 %); new ones: spending ±10 %, 7 tracked days, liquidity −20 %, recurring ±10 %, milestones 10k…10M |
+| Old insights | `analytics.insights` unused, kept with its tests until a cleanup is approved; gold share 30 % retired in favour of «الثروة»'s 50 % concentration |
+
 ## 16. Data schema and migration (data v10) — as built in Phase 1a
 
 The proposal kept the history inside the ledger value. At approval it was moved to its **own AsyncStorage key**, and
@@ -888,7 +904,7 @@ The full existing suite (`npm run test:logic`), `npx tsc --noEmit` and `npx expo
 | **2** ✅ built | Section chips, period pill + sheet, Overview (hero, 6 cards, receivables line), existing sections moved under chips, /compare Mode A, Mode B limited to recorded dates, persisted preset (D6) | 1b | OTA |
 | **3** ✅ built | Spending tab: footprint bar, ranked bars, «من صندوق» split, one-time / recurring split, by account / currency, category comparison sheet, drill-down filters | 1b (parallel to 2 after its header work) | OTA |
 | **4** ✅ built | Wealth: historical net worth (daily line once ≥ 14 days are recorded), allocation donut, currency exposure, liquid vs non-liquid, gold analytics (weight by karat, cost, unrealised P&L, share), constant-rate view | 1a history accumulating | later |
-| 5 | **5a ✅ built** («الأهداف»: fund analytics per period, cards, contribution trend, achieved / archived); 5b not built. Goals & intelligence: fund analytics (contributions, spending, releases per period; goal progress over time from snapshots), transparent individual health indicators (savings rate, emergency coverage = free money ÷ average essentials, liquidity), insights rewritten on the comparison engine, monthly report (extending `review.ts`), fixed vs variable (D9) | 1b, 2, 3 | later |
+| 5 | **5a ✅ built** («الأهداف»: fund analytics per period, cards, contribution trend, achieved / archived); **5b ✅ built** (indicators, insights). Goals & intelligence: fund analytics (contributions, spending, releases per period; goal progress over time from snapshots), transparent individual health indicators (savings rate, emergency coverage = free money ÷ average essentials, liquidity), insights rewritten on the comparison engine, monthly report (extending `review.ts`), fixed vs variable (D9) | 1b, 2, 3 | later |
 | 6 | Polish: glass refinement, accessibility (labels, contrast tested like `dark theme contrast`), chart tooltips / drag-inspect, performance on a physical Android device, full regression, docs | all | later |
 | P7 | **App-wide MSA copy pass** (approved as a separate post-MVP phase, D7) and digit unification (D8) | MVP done | separate |
 | P8 | **Dated balance-adjustment entries (D14):** «عدّل الرصيد الحالي» records each future adjustment as a dated entry instead of rewriting `openingBalance`; no backfill of past data. Feeds attribution ("opening balances and adjustments") and makes reconstructed balances stable. | MVP done; schema change + own design and migration | separate |

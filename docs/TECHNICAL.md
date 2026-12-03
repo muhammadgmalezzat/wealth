@@ -123,10 +123,10 @@ components/
   assets/HoldingSheet       Holding details (value, cost, value difference, linked fund) + delete
   assets/assetsUi.ts        Pure: LOCATION_LABELS, ACCOUNT_TYPE_ICONS, holdingTitle, signedDifference, groupAccounts
   categories/CategorySheet  Add / edit / archive / restore / delete a category
-  analytics/                Analytics tab: OverviewSection, SpendingSection, WealthSection (Phase 4), GoalsSection (5a), CashflowBars,
+  analytics/                Analytics tab: OverviewSection, SpendingSection, WealthSection (Phase 4), GoalsSection (5a), HealthSection + InsightList (5b), CashflowBars,
                             SpendingFootprintCard, Sparkline, NetWorthChart, PeriodSheet, CompareRow, MoneySections
-                            (by country · runway · insights), common.tsx; pure: analyticsUi.ts, overviewUi.ts,
-                            spendingUi.ts, wealthUi.ts, goalsUi.ts, seriesLayout.ts (line / bars / donut / stacked geometry),
+                            (by country · runway), common.tsx; pure: analyticsUi.ts, overviewUi.ts,
+                            spendingUi.ts, wealthUi.ts, goalsUi.ts, healthUi.ts, insightsUi.ts, seriesLayout.ts (line / bars / donut / stacked geometry),
                             sankeyLayout.ts, categoryIcons.ts
   dashboard/                SafeToSpendCard, MonthlySnapshot, RecurringCard (جاي قريب),
                             NetWorthCard (+ change vs last month), NextActionsCard,
@@ -680,6 +680,51 @@ Exchange rates and gold prices come from free, key-less APIs called straight fro
 - `netWorthChange(state, now)`: live net worth − last month's snapshot (`pct` = change ÷
   |start|, null from 0); null without the snapshot.
 
+### Health indicators and insights (Phase 5b: `store/health.ts`, `store/insights.ts`, `components/analytics/{HealthSection,InsightList}.tsx`, `healthUi.ts`, `insightsUi.ts`, `app/insights.tsx`)
+
+- **Fifth chip «المؤشرات»** (health indicators, then «فلوسك تكفي لحد إمتى», moved here from «الثروة» unchanged).
+  **Insights** («ملاحظات»): the first `OVERVIEW_INSIGHTS` (3) under the Overview, every one on `/insights` (title
+  «الملاحظات»; it gets the period, alignment and currency as params; a section target returns to the tab with
+  `?section=`, handled by adjusting state while rendering). «الإنفاق» no longer shows notes.
+- **`healthView(state, { period, alignment, currency, now, dailyStore })`** (pure, memoized). NO composite score. Each
+  indicator: `value` (MetricValue), `change` (compareValues with `goodWhen: 'none'`: always a neutral tone), `inputs`
+  (the data used), `hidden` (not shown, and why), `second` (D4).
+
+  | Indicator | Formula | Shown when |
+  |---|---|---|
+  | `savingsRate` | (income − spending) ÷ income (comparePeriods); second line: without «من صندوق» (D4) | always (no income → no value) |
+  | `liquidityCoverage` (months) | free money at the period's measured end (the Overview's, `pointValues`) ÷ average monthly spending of the last 3 **complete** months before it (`completeMonthsBefore`: ended, on or before the end, tracked from day 1; one-time left out) | always; no complete month → no value; previous end without a record → no change |
+  | `emergencyCoverage` (months) | Σ active `type: 'emergency'` funds (`fundCurrent`, today's rates) ÷ the runway's average essentials (last 3 completed months with essentials, one-time left out; the NBA emergency basis) | an emergency fund exists; change unavailable (past fund values not recorded comparably) |
+  | `essentialCoverage` (×) | income ÷ spending in categories whose bucket is «أساسيات» | always (labelled «حسب تصنيف الفئات»); no income → no value |
+  | `budgetAdherence` | plan lines kept within their limit ÷ all lines, over the months of the period that have a plan (`planProgress`; the running month so far) | a plan with lines exists in the period |
+  | `cashflowConsistency` | surplus / deficit counts of the complete months in «التدفق الشهري»'s 6-month window (`cashflowChart`) | a complete month exists |
+  | `goalProgress` | active goals with a deadline that are reached or projected on/before it (`fundsProjection`) ÷ those goals | a goal with a deadline exists; change unavailable (past statuses not recorded) |
+
+- **`insightsFor(...)`** (pure, memoized, deterministic): structured items `{ id, key, range, numbers, currency, tone,
+  target, weight }`, ranked by `RULE_ORDER` then weight; the copy is `insightsUi.insightCopy` (headline with the numbers,
+  explanation, optional action label). Targets only open a screen (transactions drill, fund, plan, recurring, a chip):
+  never an action, transfer or reallocation. Rules and thresholds (exported constants):
+
+  | Rule | Fires when | Numbers from |
+  |---|---|---|
+  | `cashflow_warning` | the latest complete month of the 6-month window has net < −0.005 | that «التدفق الشهري» bar |
+  | `budget_overrun` | this month's plan has a line with remaining < −0.005 | `overspentLines` / `planProgress` |
+  | `liquidity_drop` | free money at the previous measured end and at this end, both **recorded**, previous > 0, fell ≥ 20 % | the Overview's free money card and its previous end |
+  | `goal_delay` | an active fund projected after its due date, or `fundStatus` behind | `fundsProjection` |
+  | `emergency_coverage` | an emergency fund exists and covers < 1 month (the NBA's rule) | the `emergencyCoverage` indicator |
+  | `spending_trend` | \|spending change\| ≥ 10 % (aligned), both sides ≥ 7 tracked days, no untracked / unaligned note | `comparePeriods` (the spending card) |
+  | `category_increase` | a category +≥ 20 % with the increase ≥ 5 % of the period's spending, previous > 0 (old rule) | the same comparison's category change |
+  | `savings_change` | \|period rate − own average since start\| ≥ 5 points, ≥ 2 months with income (old rule) | comparePeriods + `monthlyTrend` |
+  | `recurring_change` | a recurring rule's latest expense (in the period) differs ≥ 10 % from its previous one, same currency | the two transactions |
+  | `asset_concentration` | «الثروة»'s concentration note (≥ 50 %, ≥ 2 items) | `wealthView().concentration` |
+  | `one_time` | one-time spending ≥ 10 % of the period's spending (old rule) | `oneTimeSpend` |
+  | `net_worth_milestone` | net worth crosses a milestone (10k … 10M) upward between the period's first **recorded** day and today | `netWorthDailySeries` (the hero chart) |
+
+- The old `analytics.insights` (6 rules on the legacy period) is no longer used by any screen; its thresholds live on in
+  the new rules (category increase, savings change, one-time; fund behind → goal delay; overspent months → cash-flow
+  warning; gold share → asset concentration at «الثروة»'s 50 %). It and its tests are kept until a cleanup is approved.
+- No schema change, no data version bump.
+
 ### «الأهداف» tab (Phase 5a: `store/goals.ts`, `components/analytics/{GoalsSection.tsx,goalsUi.ts}`)
 
 - **Fourth chip «الأهداف»**, shared pill / sheet / currency. Current figures (reserved, free, cards, closed funds) are
@@ -750,12 +795,12 @@ Exchange rates and gold prices come from free, key-less APIs called straight fro
     liabilities and net worth per day from the daily snapshots and today (live); other days are null (gaps). `stack` =
     the three asset layers, or null on a gap or a day with a negative layer (never clamped). D3 days keep
     `ledgerDiverged` («اتعدّل بعد التسجيل»).
-  - `runway` and `byLocation`: the old `runway` / `moneyMap().byLocation`, unchanged.
+  - `byLocation`: the old `moneyMap().byLocation`, unchanged. (`runway` was here until Phase 5b moved it to «المؤشرات».)
 - **Share bases (decision 2):** every share says what it is a share of. A block of shares carries a caption above its
   rows (`shareBaseCaption`: «النسب من كل اللي تملكه» for the composition, the liquid split and the accounts; «النسب من
   صافي الثروة» for the currencies); a share standing alone carries its base inline (`shareWithBase`: the donut centre,
   the concentration line); gold's share is labelled «من صافي الثروة».
-- **Moved from «الإنفاق»:** «فلوسك تكفي لحد إمتى» (`RunwaySection`, unchanged) and the money map's by-country part
+- **Moved from «الإنفاق»:** «فلوسك تكفي لحد إمتى» (`RunwaySection`, unchanged; moved on to «المؤشرات» in Phase 5b) and the money map's by-country part
   (`LocationSection`). The money map's liquid-by-currency rows became «العملات» (same native amounts and values) and its
   gold-by-karat rows became «الذهب» (same grams and values). **One intended difference:** a holding without a recorded
   cost no longer shows a cost of 0 and its whole value as a gain; its cost and difference are «مش متسجلة». «الإنفاق»
@@ -1847,7 +1892,7 @@ File (`wealth-backup-YYYY-MM-DD.json`):
 
 ## 14. Testing
 
-`npm run test:logic` → `tsx --test tests/logic.test.ts tests/dailySnapshots.test.ts tests/analyticsEngine.test.ts tests/overview.test.ts tests/charts.test.ts tests/spending.test.ts tests/wealth.test.ts tests/goals.test.ts` (777 tests on 2026-12-03, ~20 s; the encrypted round
+`npm run test:logic` → `tsx --test tests/logic.test.ts tests/dailySnapshots.test.ts tests/analyticsEngine.test.ts tests/overview.test.ts tests/charts.test.ts tests/spending.test.ts tests/wealth.test.ts tests/goals.test.ts tests/insights.test.ts` (807 tests on 2026-12-03, ~20 s; the encrypted round
 trip uses the real 200k-iteration KDF). Suites: migrations (v0–v7), net worth, funds, unassigned,
 month summary, transfers, validation, one fund per holding, set current balance, editFund,
 parseAmount, transaction lists, editing transactions, day labels, allocation/cover/sinking,
@@ -1875,6 +1920,8 @@ rate changes, Sankey balance / top-5 / drill totals, trend, breakdown with previ
 series by location and estimated points, money map, runway, fund projections, every insight trigger and the
 limit of 5, drill params), snapshot breakdowns, and the Analytics UI helpers (compact numbers, axis, phrases,
 stacked fallback, Sankey layout), and dark theme contrast (text, emerald, gold, warning, danger and chart colours on every ground; dark-on-emerald for primary buttons).
+
+Insights and health suites (Phase 5b, `tests/insights.test.ts`, 30 tests): every insight rule fires exactly at its threshold and not just below it (cash-flow −0.01 / 0, budget +0.01 / at the limit, liquidity −20 % / −19.99 %, goal late / reached / no date, emergency under / at 1 month, spending ±10 % / 9.999 %, category 20 % / 19.999 %, savings gap, recurring ±10 % / 9.99 %, concentration, one-time 10 % / 9.999 %, milestone crossed / not), each citing the same numbers as its card (cash-flow bar, plan line, the Overview's free money, fundsProjection, the emergency indicator, the spending card, the category list, the hero series); no insight on an empty ledger, before tracking, or without a record where one is needed; 7 tracked days; no NaN for every preset × currency; ranking and the Overview cut; determinism; copy without advice words. Indicators: every formula against its source selector (comparison, Overview free money, runway, cashflowChart, planProgress, fundsProjection), complete months (tracking mid-month excluded), hidden when unsupported, neutral changes, no judging words. A threshold shifted on purpose (20 % → 21 %) made a test fail.
 
 Goals suites (Phase 5a, `tests/goals.test.ts`, 31 tests): in EGP, SAR and USD Σ of every fund's reservations = the Overview's reserved and account-backed + legacy = reserved; reserved + free = liquid exactly (incl. a rounding trap) and free = the Overview's; the cards are exactly `fundsProjection` in priority order and the old wording; contributions / spending / releases apart (a month's figures, = the engine's fundContributions except an achieved goal's later ones), contributions never change spending, spending never changes the pace, spending dated by its expense (backdated, dangling), covers; before tracking → null; native vs reporting, remaining, required only with a date, every estimate reason; achieved / archived (out of the cards, contributions only up to the achieved day, reopened counts again); reserved at a past period end only from a daily snapshot; the trend (not drawn before the fund or tracking, the running month, required line, = the period's contributions); no NaN for every preset × currency; read-only; empty; copy.
 

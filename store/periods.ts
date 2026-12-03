@@ -48,6 +48,9 @@ export const DEFAULT_PERIOD_PRESET: PeriodPreset = 'month';
 export const isRememberablePreset = (value: unknown): value is Exclude<PeriodPreset, 'custom'> =>
   typeof value === 'string' && value !== 'custom' && (PERIOD_PRESETS as readonly string[]).includes(value);
 
+// Any preset, 'custom' included (a value passed between screens).
+export const isPeriodPreset = (value: unknown): value is PeriodPreset => typeof value === 'string' && (PERIOD_PRESETS as readonly string[]).includes(value);
+
 // The remembered preset, or the default.
 export const preferredPreset = (state: Pick<State, 'settings'>): PeriodPreset =>
   isRememberablePreset(state.settings.analyticsPeriod) ? state.settings.analyticsPeriod : DEFAULT_PERIOD_PRESET;

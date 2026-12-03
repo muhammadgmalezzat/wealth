@@ -2,20 +2,20 @@ import { StyleSheet, View } from 'react-native';
 
 import { AppText } from '@/components/ui/AppText';
 import { formatMoney } from '@/components/ui/formatMoney';
-import { InsightCard } from '@/components/ui/InsightCard';
 import { ListGroup, ListRow } from '@/components/ui/ListRow';
 import { MetricGroup } from '@/components/ui/MetricGroup';
 import { Money } from '@/components/ui/Money';
 import { countryName } from '@/constants/countries';
 import { currencyNameAr } from '@/constants/currencies';
 import { space } from '@/constants/theme';
-import type { DisplayCurrency, Insight, MoneyMap, Runway } from '@/store/analytics';
+import type { DisplayCurrency, MoneyMap, Runway } from '@/store/analytics';
 import type { CurrencyCode } from '@/store/types';
 
 import { compactNumber, runwayPhrase } from './analyticsUi';
 import { EmptyNote, NOT_ENOUGH_DATA } from './common';
 
-// The funds section («الصناديق») moved to «الأهداف» (Phase 5a, components/analytics/GoalsSection.tsx) as its cards.
+// The funds section («الصناديق») moved to «الأهداف» (Phase 5a, GoalsSection) as its cards; the notes («ملاحظات») became
+// InsightList (Phase 5b, store/insights.ts). The runway is shown on «المؤشرات» (Phase 5b).
 
 // «حسب البلد» (moved from «الإنفاق»'s «خريطة فلوسك» to «الثروة», Phase 4): cash, gold and currency holdings per
 // country, from moneyMap's byLocation (the same numbers as before). Its liquid-by-currency and gold-by-karat parts are
@@ -76,25 +76,6 @@ export function RunwaySection({ runway, currency }: { runway: Runway; currency: 
           ))}
         </ListGroup>
       )}
-    </View>
-  );
-}
-
-// Up to 5 plain-language observations, each opening what it is about.
-export function InsightsSection({ insights, onPress }: { insights: Insight[]; onPress: (insight: Insight) => void }) {
-  if (insights.length === 0) return <EmptyNote>مفيش ملاحظات دلوقتي.</EmptyNote>;
-  return (
-    <View style={styles.wrap}>
-      {insights.map((insight) => (
-        <InsightCard
-          key={insight.id}
-          tone={insight.tone === 'attention' ? 'attention' : 'ok'}
-          icon={insight.tone === 'neutral' ? 'info-outline' : undefined}
-          message={insight.text}
-          actionLabel="التفاصيل"
-          onAction={() => onPress(insight)}
-        />
-      ))}
     </View>
   );
 }

@@ -1,10 +1,11 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { StyleSheet, Switch, View } from 'react-native';
 
 import { currencyOptions } from '@/components/analytics/analyticsUi';
 import { GoalsSection } from '@/components/analytics/GoalsSection';
-import { InsightsSection } from '@/components/analytics/MoneySections';
+import { HealthSection } from '@/components/analytics/HealthSection';
+import { InsightList, InsightsMore, type AnalyticsSection } from '@/components/analytics/InsightList';
 import { OverviewSection, type OverviewCardId } from '@/components/analytics/OverviewSection';
 import { PeriodPill, PeriodSheet, type PeriodChoice } from '@/components/analytics/PeriodSheet';
 import { SpendingSection } from '@/components/analytics/SpendingSection';
@@ -20,10 +21,12 @@ import { colors, space } from '@/constants/theme';
 import * as analytics from '@/store/analytics';
 import type { FootprintSegment } from '@/store/cashflowCharts';
 import { goalsView } from '@/store/goals';
+import { healthView } from '@/store/health';
+import { insightsFor, OVERVIEW_INSIGHTS } from '@/store/insights';
 import { overview } from '@/store/overview';
 import { preferredPreset, previousAnalyticsPeriod, resolvePeriodChoice } from '@/store/periods';
 import { currencyList } from '@/store/selectors';
-import { legacyPeriodOf, spendingView } from '@/store/spending';
+import { spendingView } from '@/store/spending';
 import { useDailySnapshots } from '@/store/useDailySnapshots';
 import { wealthView } from '@/store/wealth';
 import { useFinanceStore } from '@/store/useFinanceStore';
@@ -32,25 +35,33 @@ import { timeAgoPhrase } from '@/utils/formatters';
 import { priceSourceOf } from '@/utils/prices/fetchPrices';
 import { runAction } from '@/utils/runAction';
 
-type Section = 'overview' | 'spending' | 'wealth' | 'goals';
+type Section = AnalyticsSection;
 
 const SECTIONS: { label: string; value: Section }[] = [
   { label: 'نظرة عامة', value: 'overview' },
   { label: 'الإنفاق', value: 'spending' },
   { label: 'الثروة', value: 'wealth' },
   { label: 'الأهداف', value: 'goals' },
+  { label: 'المؤشرات', value: 'health' },
 ];
+const isSection = (v: unknown): v is Section => SECTIONS.some((s) => s.value === v);
 
 // "التحليلات": section chips on top, ONE period system for all (the pill + sheet of the Phase 1b periods; the preset is
-// remembered, D6), one currency switch. «نظرة عامة» = store/overview.ts; «الإنفاق» = store/spending.ts, then the sections
-// kept from the old tab (notes) on the old-screen period of the same dates (legacyPeriodOf), so their numbers don't
-// change; «الثروة» = store/wealth.ts (today's position + the period's daily history; the money map's by-country part and
-// the runway moved there, same selectors); «الأهداف» = store/goals.ts (the funds section moved there, same
-// fundsProjection numbers). Every number comes from pure selectors.
+// remembered, D6), one currency switch. «نظرة عامة» = store/overview.ts + the top insights (store/insights.ts, the full
+// list on /insights); «الإنفاق» = store/spending.ts; «الثروة» = store/wealth.ts (the money map's by-country part moved
+// there); «الأهداف» = store/goals.ts (the funds section moved there); «المؤشرات» = store/health.ts + the runway (moved
+// there from «الثروة», same selector). Every number comes from pure selectors. `?section=` opens a chip (insights).
 export default function AnalyticsScreen() {
   const state = useFinanceStore();
   const dailyStore = useDailySnapshots((s) => s.store);
-  const [section, setSection] = useState<Section>('overview');
+  const params = useLocalSearchParams<{ section?: string }>();
+  const [section, setSection] = useState<Section>(() => (isSection(params.section) ? params.section : 'overview'));
+  // A new `?section=` (from /insights) switches the chip once; adjusting state while rendering, not in an effect.
+  const [seenParam, setSeenParam] = useState(params.section);
+  if (params.section !== seenParam) {
+    setSeenParam(params.section);
+    if (isSection(params.section)) setSection(params.section);
+  }
   const [choice, setChoice] = useState<PeriodChoice>(() => ({ preset: preferredPreset(state), alignment: 'elapsed' }));
   const [sheet, setSheet] = useState<'period' | 'A' | null>(null);
   const [picked, setCurrency] = useState<string | null>(null);
@@ -64,7 +75,16 @@ export default function AnalyticsScreen() {
     if (!state.hasHydrated) return null;
     const now = new Date();
     const period = resolvePeriodChoice(state, choice, now);
-    if (section === 'overview') return { period, overview: overview(state, { period, alignment: choice.alignment, currency, now, dailyStore }) };
+    if (section === 'overview') {
+      return {
+        period,
+        overview: overview(state, { period, alignment: choice.alignment, currency, now, dailyStore }),
+        insights: insightsFor(state, { period, alignment: choice.alignment, currency, now, dailyStore }),
+      };
+    }
+    if (section === 'health') {
+      return { period, health: healthView(state, { period, alignment: choice.alignment, currency, now, dailyStore }), runway: analytics.runway(state, currency, now) };
+    }
     if (section === 'wealth') return { period, wealth: wealthView(state, { period, currency, now, dailyStore }) };
     if (section === 'goals') return { period, goals: goalsView(state, { period, currency, now, dailyStore }) };
     const periodA = choiceA ? resolvePeriodChoice(state, choiceA, now) : previousAnalyticsPeriod(state, period);
@@ -75,7 +95,7 @@ export default function AnalyticsScreen() {
     };
     // Recomputed when the data, the choices, the currency or the day changes (the selectors are memoized below this).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.hasHydrated, state.transactions, state.accounts, state.holdings, state.liabilities, state.reservationMovements, state.unresolvedMovements, state.funds, state.settings, state.rateSnapshots, state.receivables, state.categories, state.netWorthSnapshots, section, choice, choiceA, currency, includeOneTime, dailyStore, today]);
+  }, [state.hasHydrated, state.transactions, state.accounts, state.holdings, state.liabilities, state.reservationMovements, state.unresolvedMovements, state.funds, state.settings, state.rateSnapshots, state.receivables, state.categories, state.netWorthSnapshots, state.monthlyPlans, state.recurringRules, section, choice, choiceA, currency, includeOneTime, dailyStore, today]);
 
   if (!state.hasHydrated || !computed) return <LoadingView />;
   const { period } = computed;
@@ -100,6 +120,15 @@ export default function AnalyticsScreen() {
     const query: analytics.AnalyticsQuery = { period: { kind: 'custom', ...measured }, currency, includeOneTime: oneTime };
     router.push({ pathname: '/period-transactions', params: analytics.drillParams(query, filter) });
   };
+  const names = {
+    category: (id: string) => categoryOf(id).name,
+    account: (id: string) => state.accounts.find((a) => a.id === id)?.name ?? '—',
+  };
+  const openAllInsights = () =>
+    router.push({
+      pathname: '/insights',
+      params: { preset: choice.preset, alignment: choice.alignment, currency, ...(choice.custom ? { from: choice.custom.from, to: choice.custom.to } : {}) },
+    });
   const currencies = currencyList(state);
   const header = (
     <View style={styles.header}>
@@ -190,6 +219,20 @@ export default function AnalyticsScreen() {
           category={categoryOf}
           onOpenFootprint={openFootprint}
         />
+        <View>
+          <SectionHeader title="ملاحظات" actionLabel={computed.insights!.length > 0 ? 'كلها' : undefined} onAction={openAllInsights} />
+          <InsightList items={computed.insights!.slice(0, OVERVIEW_INSIGHTS)} names={names} currency={currency} onSection={setSection} />
+          <InsightsMore total={computed.insights!.length} shown={OVERVIEW_INSIGHTS} />
+        </View>
+        {sheets}
+      </Screen>
+    );
+  }
+
+  if (computed.health) {
+    return (
+      <Screen scroll header={header} contentStyle={styles.content}>
+        <HealthSection view={computed.health} runway={computed.runway!} period={period} currency={currency} />
         {sheets}
       </Screen>
     );
@@ -224,18 +267,8 @@ export default function AnalyticsScreen() {
   // --- «الإنفاق» -----------------------------------------------------------------------------------------------------
   const view = computed.spending!;
   const measured = view.comparison.current.measured;
-  // The sections kept from the old tab, on the old-screen period of the same dates (their numbers are unchanged). The
-  // money map (by country) and the runway moved to «الثروة» (Phase 4), the funds to «الأهداف» (Phase 5a).
-  const now = new Date();
-  const legacy: analytics.AnalyticsQuery = { period: legacyPeriodOf(period), currency, includeOneTime };
-  const insights = analytics.insights(state, legacy, now);
-  const onInsightPress = ({ target }: analytics.Insight) => {
-    if (target.type === 'drill') router.push({ pathname: '/period-transactions', params: analytics.drillParams(legacy, target.filter) });
-    else if (target.type === 'fund') router.push({ pathname: '/fund/[id]', params: { id: target.fundId } });
-    else if (target.type === 'assets') router.push('/assets');
-    // The monthly trend now lives on the Overview («التدفق الشهري»).
-    else setSection('overview');
-  };
+  // The sections kept from the old tab moved: the money map (by country) to «الثروة» (Phase 4), the funds to «الأهداف»
+  // (Phase 5a), the notes to the Overview and /insights and the runway to «المؤشرات» (Phase 5b).
 
   return (
     <Screen scroll header={header} contentStyle={styles.content}>
@@ -253,11 +286,6 @@ export default function AnalyticsScreen() {
         onOpenCategories={(f) => drill(measured, { type: 'expense', ...f }, includeOneTime)}
         onOpenOneTime={() => drill(measured, { type: 'expense', oneTimeOnly: true }, includeOneTime)}
       />
-
-      <View>
-        <SectionHeader title="ملاحظات" />
-        <InsightsSection insights={insights} onPress={onInsightPress} />
-      </View>
       {sheets}
     </Screen>
   );

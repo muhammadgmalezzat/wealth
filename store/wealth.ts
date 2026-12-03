@@ -2,7 +2,7 @@ import { convertCurrency } from '@/utils/currency';
 import { toDateKey } from '@/utils/dates';
 import { roundIn, sumIn } from '@/utils/money';
 import { rateBetween } from '@/utils/rates';
-import { moneyMap, runway, type MoneyMap, type Runway } from './analytics';
+import { moneyMap, type MoneyMap } from './analytics';
 import type { DailySnapshotStore } from './dailySnapshots';
 import { netWorthDailySeries, pointValues } from './history';
 import { createMemoCache, memoOn } from './memo';
@@ -180,8 +180,7 @@ export interface WealthView {
   gold: GoldAnalytics | null;
   // The chosen period, day by day (to capped at today), from the daily snapshots.
   history: { from: string; to: string; days: WealthDay[]; recordedDays: number; firstRecorded: string | null };
-  // The sections moved from «الإنفاق», on their own selectors (numbers unchanged).
-  runway: Runway;
+  // The money map's by-country part, moved from «الإنفاق» (numbers unchanged). (The runway moved on to «المؤشرات».)
   byLocation: MoneyMap['byLocation'];
 }
 
@@ -378,7 +377,6 @@ function compute(state: State, input: WealthInput): WealthView {
     concentration,
     gold,
     history: { from: days[0]?.date ?? period.from, to: days[days.length - 1]?.date ?? period.to, days, recordedDays: recorded.length, firstRecorded: dailyStore?.days[0]?.d ?? null },
-    runway: runway(state, currency, now),
     byLocation: map.byLocation,
   };
 }

@@ -6,6 +6,32 @@ history up to `ad66d8c`; "Unreleased" covers work not committed yet.
 
 ---
 
+## Unreleased — 2026-12-03 · branch `analytics-insights` · 1.2.0 (OTA) · data v10 (no migration) — health indicators and insights (analytics Phase 5b)
+
+Not released. Branched from `analytics-goals` (d938415, Phase 5a), which is not merged into `main` yet.
+
+*For users*
+- قسم جديد في التحليلات: **المؤشرات**. كل مؤشر لوحده من غير درجة مجمّعة: معدل التحويش، الفلوس الحرة تكفي كام شهر، صندوق
+  الطوارئ، الدخل يغطي الأساسيات، الالتزام بالخطة، شهور الفايض والعجز، الأهداف اللي في ميعادها. كل واحد فيه «إزاي اتحسب».
+  «فلوسك تكفي لحد إمتى» اتنقلت هنا بنفس أرقامها.
+- **الملاحظات** اتعملت من جديد: أهم ٣ تحت «نظرة عامة» وشاشة فيها كلها. كل ملاحظة بأرقامها والفترة، وبتطلع بس لما البيانات
+  تكفي.
+- A new Analytics section, **Indicators** (no composite score; each with «how it's calculated»), and rebuilt
+  **insights** (top 3 on the Overview, all on their own screen), each with its numbers, period and a target screen.
+
+*Technical*
+- New `store/health.ts` (`healthView`, `completeMonthsBefore`, `averageMonthlySpending`), `store/insights.ts`
+  (`insightsFor`, `rank`, 12 rules, every threshold an exported constant), `components/analytics/{HealthSection,
+  InsightList}.tsx`, `healthUi.ts`, `insightsUi.ts`, `app/insights.tsx`; `periods.isPeriodPreset`; the Analytics tab
+  reads `?section=`.
+- `MoneySections.InsightsSection` removed; `RunwaySection` moved from «الثروة» to «المؤشرات» (`WealthView.runway`
+  removed); the old `analytics.insights` is unused (kept with its tests pending approval).
+- No schema change, no data version bump.
+- Tests: `tests/insights.test.ts` (30); 807 pass; `tsc`, `expo lint`, `check:release` clean. Not yet checked in a
+  browser or on a device.
+
+---
+
 ## Unreleased — 2026-12-03 · branch `analytics-goals` · 1.2.0 (OTA) · data v10 (no migration) — the «الأهداف» tab (analytics Phase 5a)
 
 Not released. Branched from `analytics-wealth` (423085f), which is not merged into `main` yet.

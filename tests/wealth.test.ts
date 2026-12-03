@@ -372,10 +372,9 @@ describe('history from the daily snapshots', () => {
 
 describe('moved sections keep their numbers', () => {
   for (const currency of CURRENCIES) {
-    it(`runway and by-country are the same selectors' output (${currency})`, () => {
+    it(`by-country is the same selector's output (${currency}; the runway moved to «المؤشرات» in Phase 5b)`, () => {
       const s = wealthWorld();
       const w = view(s, currency);
-      assert.deepEqual(w.runway, analytics.runway(s, currency, NOW));
       assert.deepEqual(w.byLocation, analytics.moneyMap(s, currency).byLocation);
     });
   }

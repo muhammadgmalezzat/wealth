@@ -15,7 +15,7 @@ import type { AnalyticsPeriod } from '@/store/periods';
 import type { WealthDay, WealthView } from '@/store/wealth';
 
 import { LegendDot, LegendRow, useMeasuredWidth } from './common';
-import { LocationSection, RunwaySection } from './MoneySections';
+import { LocationSection } from './MoneySections';
 import { NetWorthChart } from './NetWorthChart';
 import { periodLine, shareText } from './overviewUi';
 import { RESERVED_COLOR } from './categoryIcons';
@@ -79,10 +79,6 @@ export function WealthSection(props: WealthSectionProps) {
       <View>
         <SectionHeader title="سيولة ولا أصول" />
         <LiquiditySplit view={view} currency={currency} />
-      </View>
-      <View>
-        <SectionHeader title="فلوسك تكفي لحد إمتى" />
-        <RunwaySection runway={view.runway} currency={currency} />
       </View>
       <View>
         <SectionHeader title="العملات" />

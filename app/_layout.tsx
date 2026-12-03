@@ -53,6 +53,7 @@ export default function RootLayout() {
         <Stack.Screen name="period-transactions" options={{ title: 'المعاملات', headerBackTitle: 'رجوع' }} />
         <Stack.Screen name="compare" options={{ title: 'قارن وضعك المالي', headerBackTitle: 'رجوع' }} />
         <Stack.Screen name="analytics-metric" options={{ title: 'التفاصيل', headerBackTitle: 'رجوع' }} />
+        <Stack.Screen name="insights" options={{ title: 'الملاحظات', headerBackTitle: 'رجوع' }} />
       </Stack>
       <RecurringRunner />
       <PriceRunner />
